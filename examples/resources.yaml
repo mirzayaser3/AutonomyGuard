@@ -1,0 +1,17 @@
+# Change these to existing application namespaces. A Role and RoleBinding are created in each.
+inventory:
+  enabled: true
+  namespaces:
+    - shop
+    - payments
+  # Optional. Review these paths for safe GET behavior before enabling.
+  httpPaths: []
+  # httpPaths: ["/readyz", "/healthz"]
+  # Optional. Use a namespaced custom resource and a positive status condition.
+  customResources: []
+  # customResources:
+  #   - group: apps.example.com
+  #     version: v1
+  #     plural: widgets
+  #     kind: Widget
+  #     condition: Ready

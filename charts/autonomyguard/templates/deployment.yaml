@@ -64,7 +64,10 @@ spec:
             - {name: AG_LEASE, value: {{ .Values.lab.leaseSeconds | quote }}}
             - {name: AG_DURATION, value: {{ .Values.lab.durationSeconds | quote }}}
             {{- if .Values.inventory.enabled }}
-            - {name: AG_NAMESPACE, value: {{ default .Release.Namespace .Values.inventory.namespace | quote }}}
+            {{- $scopes := include "ag.scopes" . | fromJsonArray }}
+            - {name: AG_NAMESPACE, value: {{ first $scopes | quote }}}
+            - name: AG_CATALOG
+              value: {{ dict "namespaces" $scopes "httpPaths" .Values.inventory.httpPaths "custom" .Values.inventory.customResources | toJson | quote }}
             {{- end }}
             {{- if .Values.existingSecret }}
             - {name: AG_SECRET_DIR, value: "/keys"}

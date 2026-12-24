@@ -1,4 +1,3 @@
-{{- $ns := default .Release.Namespace .Values.inventory.namespace }}
 {{- $role := printf "%s-%s-read" (include "ag.name" .) (sha256sum .Release.Namespace | trunc 6) }}
 apiVersion: v1
 kind: ServiceAccount
@@ -8,38 +7,62 @@ metadata:
     {{- include "ag.labels" . | nindent 4 }}
 automountServiceAccountToken: {{ .Values.inventory.enabled }}
 {{- if .Values.inventory.enabled }}
+{{- range $ns := include "ag.scopes" . | fromJsonArray }}
+{{- $kind := ternary "ClusterRole" "Role" (eq $ns "*") }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
+kind: {{ $kind }}
 metadata:
   name: {{ $role }}
+  {{- if ne $ns "*" }}
   namespace: {{ $ns | quote }}
+  {{- end }}
   labels:
-    {{- include "ag.labels" . | nindent 4 }}
+    {{- include "ag.labels" $ | nindent 4 }}
 rules:
+  - apiGroups: [""]
+    resources: ["pods", "services", "persistentvolumeclaims"]
+    verbs: ["list"]
   - apiGroups: ["apps"]
-    resources: ["deployments", "statefulsets", "daemonsets"]
+    resources: ["deployments", "statefulsets", "daemonsets", "replicasets"]
     verbs: ["list"]
   - apiGroups: ["batch"]
-    resources: ["cronjobs"]
+    resources: ["cronjobs", "jobs"]
     verbs: ["list"]
   - apiGroups: ["networking.k8s.io"]
-    resources: ["networkpolicies"]
+    resources: ["networkpolicies", "ingresses"]
     verbs: ["list"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["list"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["list"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["list"]
+  {{- range $c := $.Values.inventory.customResources }}
+  - apiGroups: [{{ $c.group | quote }}]
+    resources: [{{ $c.plural | quote }}]
+    verbs: ["list"]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
+kind: {{ $kind }}Binding
 metadata:
   name: {{ $role }}
+  {{- if ne $ns "*" }}
   namespace: {{ $ns | quote }}
+  {{- end }}
   labels:
-    {{- include "ag.labels" . | nindent 4 }}
+    {{- include "ag.labels" $ | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
-  kind: Role
+  kind: {{ $kind }}
   name: {{ $role }}
 subjects:
   - kind: ServiceAccount
-    name: {{ include "ag.name" . }}
-    namespace: {{ .Release.Namespace | quote }}
+    name: {{ include "ag.name" $ }}
+    namespace: {{ $.Release.Namespace | quote }}
+{{- end }}
 {{- end }}

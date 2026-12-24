@@ -5,7 +5,11 @@ Run in separate terminals. Keep the token private.
   kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "ag.name" . }} -- cat {{ if .Values.existingSecret }}/keys{{ else }}/data{{ end }}/access-token; echo
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "ag.name" . }} 8080:8080
 
-Open http://127.0.0.1:8080 and paste the token.
+Open http://127.0.0.1:8080/#resources and paste the token.
+{{ if .Values.inventory.enabled }}Resources in scope: {{ include "ag.scopes" . | fromJsonArray | join ", " }}
+Filter by application label, select resources and choose Review checks.
+{{ if .Values.inventory.allNamespaces }}This release can list workload data in all namespaces. Restrict dashboard access.{{ end }}
+{{ else }}Resource discovery is disabled. Choose Overview to run a configured profile.{{ end }}
 {{ if not .Values.persistence.enabled }}Ephemeral mode: deleting the pod loses local history and any generated keys.{{ end }}
 {{ if .Values.fixture.enabled }}Fixture enabled. Run the operator CLI only in the dedicated lab namespace.{{ end }}
 

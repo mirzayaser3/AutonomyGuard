@@ -63,13 +63,23 @@ def targets(item):
     return [{"kind": a, "name": b} for a, b in sorted(found)]
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 def fetch(path):
     ctx = ssl.create_default_context(cafile=str(SA / "ca.crt"))
     req = urllib.request.Request(
         "https://kubernetes.default.svc" + path,
         headers={"Authorization": "Bearer " + (SA / "token").read_text().strip()},
     )
-    with urllib.request.urlopen(req, context=ctx, timeout=4) as res:
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        NoRedirect(),
+        urllib.request.HTTPSHandler(context=ctx),
+    )
+    with opener.open(req, timeout=4) as res:
         data = res.read(16 * 1024 * 1024 + 1)
         if len(data) > 16 * 1024 * 1024:
             raise ValueError("inventory page too large")

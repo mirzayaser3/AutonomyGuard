@@ -9,7 +9,6 @@ import signal
 import sqlite3
 import sys
 import threading
-import time
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -17,11 +16,11 @@ from urllib.parse import urlsplit
 
 import engine
 import insights
-import inventory
+import resources
 from relay import Relay
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 
 
 def load_secret(folder, name):
@@ -73,7 +72,8 @@ class Journal:
         if self.token == self.key:
             raise ValueError("use independent keys")
         self.profiles = {p["id"]: p for p in profiles}
-        self.scope = scope
+        self.catalog = resources.Catalog(scope, os.getenv("AG_CATALOG", ""))
+        self.scope = ",".join(self.catalog.scopes) or None
         self.relay = relay
         self.discovery = insights.Discovery(
             os.getenv("AG_PROMETHEUS", ""), os.getenv("AG_SOURCE_NAMESPACE", "")
@@ -101,8 +101,6 @@ class Journal:
         self.active = None
         self.worker = None
         self.stopping = False
-        self.cached = None
-        self.inventory_refresh = threading.Lock()
         self.keep = max(2, min(500, int(os.getenv("AG_KEEP", "50"))))
         for (raw,) in self.db.execute(
             "SELECT summary FROM runs WHERE mac IS NULL"
@@ -120,12 +118,7 @@ class Journal:
             self.save(r, len(points), interrupted=True)
 
     def scan(self):
-        with self.inventory_refresh:
-            if self.cached and time.monotonic() - self.cached[0] < 30:
-                return self.cached[1]
-            data = inventory.discover(self.scope)
-            self.cached = (time.monotonic(), data)
-            return data
+        return self.catalog.declared()
 
     def sign(self, payload):
         return hmac.digest(self.key, engine.canonical(payload), "sha256").hex()
@@ -209,11 +202,11 @@ class Journal:
                 )
                 self.active = None
 
-    def start(self, pid):
+    def start(self, pid, plan=None):
         with self.lock:
             if self.active or self.stopping:
                 raise RuntimeError("A drill is already running or shutting down.")
-            p = self.profiles[pid]
+            p = self.profiles[pid] if plan is None else plan
             rid = secrets.token_hex(8)
             event = threading.Event()
             r = dict(
@@ -244,7 +237,9 @@ class Journal:
                 written = len(snapshot["samples"])
 
             self.worker = threading.Thread(
-                target=engine.execute, args=(p, r, event, save, self.relay), daemon=True
+                target=engine.execute,
+                args=(p, r, event, save, self.relay, self.catalog),
+                daemon=True,
             )
             self.worker.start()
             return rid
@@ -262,13 +257,25 @@ class Journal:
         # Verify each candidate on the source. Never replace a failed verification with an older pass.
         retained = self.history()
         results = []
-        for p in self.profiles.values():
-            signature = engine.fingerprint(p)
+        configured = [(p, engine.fingerprint(p)) for p in self.profiles.values()]
+        recent = {}
+        for record in retained:
+            p = record["profile"]
+            if (
+                p.get("source")
+                and record.get("scope") == self.scope
+                and record.get("installation") == self.installation
+                and record.get("cluster") == self.cluster
+            ):
+                recent.setdefault(p["id"], (p, p["signature"]))
+                if len(recent) >= 20:
+                    break
+        for p, signature in [*configured, *recent.values()]:
             item = dict(
                 profile=p["id"],
                 name=p["name"],
                 signature=signature,
-                mode=engine.public_profile(p)["mode"],
+                mode=p["mode"] if p.get("source") else engine.public_profile(p)["mode"],
                 target=p["target"],
             )
             results.append(item)
@@ -468,6 +475,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200, app.runtime())
                 if path == "/metrics":
                     return self.send(200, app.metrics(), "text/plain; version=0.0.4")
+                if path in ("/api/resources", "/api/resources/refresh"):
+                    doc = app.catalog.scan(path.endswith("/refresh"))
+                    return self.send(
+                        200,
+                        {
+                            **doc,
+                            "items": [
+                                {k: v for k, v in x.items() if k != "targets"}
+                                for x in doc["items"]
+                            ],
+                        },
+                    )
                 if path == "/api/inventory":
                     return self.send(200, app.scan())
                 if match and match[2] != "/stop":
@@ -486,9 +505,15 @@ class Handler(BaseHTTPRequestHandler):
                 ):
                     return self.send(415, {"error": "Expected JSON."})
                 length = int(self.headers.get("Content-Length", "0"))
-                if not 0 <= length <= 512:
+                if not 0 <= length <= (8192 if path == "/api/assess" else 512):
                     return self.send(413, {"error": "Invalid request size."})
                 data = json.loads(self.rfile.read(length) or b"{}")
+                if path == "/api/assess":
+                    try:
+                        plan = app.catalog.plan(data)
+                    except ValueError as ex:
+                        return self.send(400, {"error": str(ex)})
+                    return self.send(202, {"id": app.start(None, plan)})
                 if (
                     path == "/api/runs"
                     and isinstance(data, dict)

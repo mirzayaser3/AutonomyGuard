@@ -8,9 +8,10 @@ This project contains the dashboard service in `charts/autonomyguard/app`, Helm 
 4. Review the distribution file list and SHA256SUMS before committing. Never include a kubeconfig, a local credentials file, generated reports or private values.
 5. After publishing, pull the exact version from the repository into a clean directory and compare it with the package digest. Announce preview status until the manual validation plan is complete.
 
-## Runtime validation plan for 0.6.0
+## Runtime validation plan for 0.7.0
 
 - Install into a clean lab namespace, verify the Helm health hook and open the dashboard via a local port forward. Confirm the default installation adds no relay or NetworkPolicy.
+- Confirm that one namespace, several named namespaces and the explicit all-namespaces mode expose only the expected resources. Review native results against the Kubernetes API. Verify custom conditions and a permitted Service GET.
 - Run the local identity lab, check the HMAC and repeat for regression comparison. Confirm that replacing a persistent pod preserves history.
 - Point an observation profile at a controlled Service and vary response status, latency and markers. Confirm the report never claims isolation.
 - Compare observed edges with a scoped Istio query and verify that missing telemetry is reported clearly.

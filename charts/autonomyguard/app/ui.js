@@ -14,6 +14,7 @@ const $ = (s) => document.querySelector(s),
     );
 const paths = {
   fleet: "M3 3h7v7H3z M14 3h7v7h-7z M8.5 15h7v6h-7z M6 10v2h12v-2 M12 12v3",
+  resources: "M3 3h18v6H3z M3 15h18v6H3z M7 6h1 M7 18h1",
   home: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   net: "M9 3h6v5H9z M2 16h6v5H2z M16 16h6v5h-6z M12 8v4M5 16v-4h14v4",
   time: "M3 12a9 9 0 1 0 2-6L3 8 M3 3v5h5 M12 7v5l3 2",
@@ -102,7 +103,16 @@ function toast(message) {
 }
 function logout() {
   token = "";
-  data = runtime = fleetReport = inv = selected = null;
+  data = runtime = fleetReport = inv = selected = catalogDoc = null;
+  picked.clear();
+  Object.assign(filters, {
+    namespace: "",
+    kind: "",
+    query: "",
+    label: "",
+    state: "",
+    page: 0,
+  });
   sessionStorage.removeItem("ag");
   $("#token").value = "";
   $("#signin").hidden = false;
@@ -146,7 +156,7 @@ const chip = (v, k = "") =>
 const topology = () =>
   `<section class="panel"><h2>Configured dependencies</h2><p>Each drill tracks the capabilities shown on the right.</p>${data.profiles.map((p) => flow(`<b>${esc(p.dependency)}</b><br><small>${label[p.mode]}</small>`, p.checks.map((c) => chip(c.name)).join(""))).join("")}</section>`;
 function first() {
-  return `<div class="split"><section class="preview"><div class="eyebrow">BUILT-IN LAB</div><h2>How long can your service run on its own?</h2><p>Pause a disposable identity issuer and watch what happens to existing sessions and new sign-ins.</p><button data-action="run">${icon("play", 15)}Run your first drill</button>
+  return `<section class="panel chooseApp between"><div><h2>Check an existing application</h2><p>Select Kubernetes resources by name, namespace or label.</p></div><button data-action="resources">${icon("resources")}Choose resources</button></section><div class="split"><section class="preview"><div class="eyebrow">BUILT-IN LAB</div><h2>How long can your service run on its own?</h2><p>Pause a disposable identity issuer and watch what happens to existing sessions and new sign-ins.</p><button data-action="run">${icon("play", 15)}Run your first drill</button>
 <svg class="art" viewBox="0 0 320 320" aria-hidden="true"><g fill="none" stroke="#8ad9bd" stroke-width="1">${Array.from({ length: 15 }, (_, i) => `<ellipse rx="${55 + i * 6}" ry="${55 + i * 4}" cx="160" cy="160" transform="rotate(${i * 8} 160 160)" opacity="${0.85 - i * 0.045}"/>`).join("")}</g><g transform="translate(128 128) scale(2.7)" fill="none" stroke="#bafbd5" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="${paths.shield}"/></g><g fill="#bafbd5"><circle cx="160" cy="46" r="5"/><circle cx="81" cy="225" r="4"/><circle cx="220" cy="208" r="4"/></g></svg>
 </section><section class="panel"><h2>Lab settings</h2>${spec([
     ["Isolation window", sec(data.profiles[0].duration)],
@@ -171,15 +181,15 @@ function lanes(r) {
             (rows[j + 1]?.elapsed ?? x.elapsed + p.interval) - p.interval / 2,
             x.elapsed + p.interval * 0.75,
           );
-        return `<i class="${x.checks[i].ok ? "" : "bad"}" title="${esc(sec(x.elapsed) + " · " + x.checks[i].detail)}" style="left:${(100 * a) / width}%;width:${Math.max(0.01, (100 * (b - a)) / width)}%"></i>`;
+        return `<i class="${x.checks[i].ok == null ? "gap" : x.checks[i].ok ? "" : "bad"}" title="${esc(sec(x.elapsed) + " · " + x.checks[i].detail)}" style="left:${(100 * a) / width}%;width:${Math.max(0.01, (100 * (b - a)) / width)}%"></i>`;
       })
       .join("");
-  return `<section class="panel"><div class="between legend"><div><h2>Capability timeline</h2><p>${p.mode === "observe" ? "Time since observation began" : "Time since verified isolation"}</p></div><div class="keys"><span class="key"><i></i>Healthy</span><span class="key"><i class="bad"></i>Failed</span></div></div><div class="lanes">${p.checks
+  return `<section class="panel"><div class="between legend"><div><h2>Capability timeline</h2><p>${p.mode === "observe" ? "Time since observation began" : "Time since verified isolation"}</p></div><div class="keys"><span class="key"><i></i>Healthy</span><span class="key"><i class="bad"></i>Failed</span>${p.source ? `<span class="key"><i class="gap"></i>Unknown</span>` : ""}</div></div><div class="lanes">${p.checks
     .map((c, i) => {
       const result = r.results[i],
         last = rows.at(-1),
         first = result?.firstFailure;
-      return `<div class="lane"><div class="between"><b>${esc(c.name)}</b><small class="${first != null ? "fail" : last ? "green" : ""}">${first != null ? "First failure at " + sec(first) : last ? "Healthy through " + sec(last.elapsed) : "Awaiting samples"}</small></div><div class="track">${blocks(i)}<em title="Target" style="left:${(100 * p.target) / width}%"></em></div></div>`;
+      return `<div class="lane"><div class="between"><b>${esc(c.name)}</b><small class="${first != null ? "fail" : last ? "green" : ""}">${first != null ? "First failure at " + sec(first) : last ? (result?.reason ? "Incomplete signal" : "Healthy through " + sec(last.elapsed)) : "Awaiting samples"}</small></div><div class="track">${blocks(i)}<em title="Target" style="left:${(100 * p.target) / width}%"></em></div></div>`;
     })
     .join(
       "",
@@ -211,7 +221,14 @@ function dashboard(doc, detail) {
  ${kpi("time", p.mode === "observe" ? "Observation window" : "Isolation window", sec(p.duration), "Sample every " + sec(p.interval))}</div>
  <div class="split">${lanes(r)}<section class="panel"><div class="between"><h2>Drill details</h2>${pill(p.mode)}</div>
  ${spec([
-   ["Dependency", p.dependency],
+   [
+     p.source === "status"
+       ? "Signal source"
+       : p.source === "http"
+         ? "HTTP GET"
+         : "Dependency",
+     p.dependency,
+   ],
    ["Started", date(r.started)],
    ["Phase", phase],
    ["Sample rounds", r.sampleCount],
@@ -220,7 +237,7 @@ function dashboard(doc, detail) {
      live ? "Collecting" : doc.verified ? "HMAC verified" : "Check failed",
    ],
  ])}
- ${p.mode === "lab" ? note("Local experiment with disposable services. These results apply only to this lab.") : p.mode === "observe" ? note("Read-only GET checks. These samples measure availability without isolating a dependency.") : p.mode === "relay" ? note(r.relay ? `Relay requests · ${r.relay.success} successful · ${r.relay.blocked} blocked · ${r.relay.errors} origin errors` : "Only clients using this relay are affected.") : note("Operator-managed isolation. Always restore the external dependency, even after stopping a drill.")}
+ ${p.mode === "lab" ? note("Local experiment with disposable services. These results apply only to this lab.") : p.source === "status" ? note("Status reported by Kubernetes. This check does not send application traffic or introduce faults.") : p.mode === "observe" ? note("Read-only GET checks. These samples measure availability without isolating a dependency.") : p.mode === "relay" ? note(r.relay ? `Relay requests · ${r.relay.success} successful · ${r.relay.blocked} blocked · ${r.relay.errors} origin errors` : "Only clients using this relay are affected.") : note("Operator-managed isolation. Always restore the external dependency, even after stopping a drill.")}
  </section></div>`;
   if (doc.verified && r.advice?.length)
     out += `<section class="panel more"><h2>Recommendations</h2><p>Derived from the recorded samples. Review each action before making changes.</p>${r.advice.map((a) => `<article class="advice"><h3>${esc(a.title)}</h3><p>${esc(a.evidence)}</p><div>${esc(a.action)}</div><p><strong>Verify</strong> · ${esc(a.verify)}</p></article>`).join("")}</section>`;
@@ -299,7 +316,7 @@ function fleetView() {
           ? "fail"
           : "pass"
         : "incomplete";
-      return `<tr><td><b>${esc(id)}</b><br><small>${signatures.size > 1 ? "Profile mismatch or missing" : esc(group[0]?.mode)}</small></td>${group.map((r, i) => `<td>${pill(state[i])}<br><small>${r?.ended ? esc(date(r.ended)) : ""}${Number.isFinite(r?.firstFailure) ? " · failure " + sec(r.firstFailure) : ""}</small></td>`).join("")}<td>${pill(status)}</td></tr>`;
+      return `<tr><td><b>${esc(group.find(Boolean)?.name || id)}</b><br><small>${esc(id)} · ${signatures.size > 1 ? "Profile mismatch or missing" : esc(group[0]?.mode)}</small></td>${group.map((r, i) => `<td>${pill(state[i])}<br><small>${r?.ended ? esc(date(r.ended)) : ""}${Number.isFinite(r?.firstFailure) ? " · failure " + sec(r.firstFailure) : ""}</small></td>`).join("")}<td>${pill(status)}</td></tr>`;
     })
     .join("");
   return (
@@ -325,7 +342,7 @@ document.addEventListener("change", async (e) => {
         (s) =>
           typeof s.alias !== "string" ||
           !Array.isArray(s.results) ||
-          s.results.length > 27 ||
+          s.results.length > 47 ||
           s.results.some(
             (r) =>
               typeof r.profile !== "string" ||
@@ -367,6 +384,207 @@ function inventory() {
  ${i.policies.length ? '<div class="line"></div><h3>Network policies</h3><div class="stack more">' + i.policies.map((x) => chip(x.name, x.types.join(", "))).join("") + "</div>" : ""}</section>`
   );
 }
+let catalogDoc = null;
+const picked = new Set();
+const filters = {
+  namespace: "",
+  kind: "",
+  query: "",
+  label: "",
+  state: "",
+  page: 0,
+};
+const choice = (value, label) =>
+  `<option value="${esc(value)}">${esc(label)}</option>`;
+const choices = (name, title, values) =>
+  `<label>${esc(title)}<select data-filter="${name}">${choice("", "All " + title.toLowerCase())}${values.map((v) => choice(v, v)).join("")}</select></label>`;
+const stateOf = (r) =>
+  r.ok === true ? "Positive" : r.ok === false ? "Negative" : "Unknown";
+function matched() {
+  return (catalogDoc?.items || []).filter(
+    (r) =>
+      (!filters.namespace || r.namespace === filters.namespace) &&
+      (!filters.kind || r.kind === filters.kind) &&
+      (!filters.state || stateOf(r) === filters.state) &&
+      (!filters.label ||
+        Object.entries(r.labels).some(
+          ([k, v]) => k + "=" + v === filters.label,
+        )) &&
+      (!filters.query ||
+        [
+          r.name,
+          r.kind,
+          r.namespace,
+          ...Object.entries(r.labels).map(([k, v]) => k + "=" + v),
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(filters.query.toLowerCase())),
+  );
+}
+function catalogPage() {
+  const d = catalogDoc;
+  const h = title(
+    "Resources",
+    d.state === "disabled"
+      ? "Inventory disabled"
+      : `${d.namespaces[0] === "*" ? "All namespaces" : d.namespaces.join(", ")} · Scanned ${date(d.scanned)}`,
+    `<button class="sub" data-action="rescan">Refresh list</button>`,
+  );
+  if (d.state === "disabled")
+    return (
+      h +
+      note(
+        "Enable inventory in Helm to select resources. Configured drills remain available in Overview.",
+      )
+    );
+  const items = d.items;
+  const unique = (vals) => [...new Set(vals)].sort();
+  const labels = unique(
+    items.flatMap((r) => Object.entries(r.labels).map(([k, v]) => k + "=" + v)),
+  );
+  const intro = `<section class="panel picker">
+   <div class="between"><div><h2>Choose what to check</h2><p>Read Kubernetes status without changing workloads. Select across pages or choose every match.</p></div><span class="pill observe">Read only</span></div>
+   <div class="filters"><label>Search<input type="search" placeholder="Name, application or label" value="${esc(filters.query)}" data-filter="query"></label>
+   ${choices("namespace", "Namespaces", unique(items.map((r) => r.namespace)))}
+   ${choices("kind", "Kinds", unique(items.map((r) => r.kind)))}
+   ${choices("label", "Labels", labels)}
+   ${choices("state", "Signals", ["Positive", "Negative", "Unknown"])}</div>
+   <div id="resourceRows"></div>
+ </section>`;
+  return (
+    h +
+    d.errors.map((e) => note(e, "fail")).join("") +
+    intro +
+    note(
+      "A positive signal describes the resource’s reported condition. Use an HTTP check to measure an application response. Unknown signals remain inconclusive.",
+    )
+  );
+}
+function renderSelection() {
+  const root = $("#resourceRows");
+  if (!root || !catalogDoc) return;
+  const list = matched(),
+    limit = catalogDoc.limit;
+  const pageSize = 30,
+    pages = Math.max(1, Math.ceil(list.length / pageSize));
+  filters.page = Math.max(0, Math.min(filters.page, pages - 1));
+  const visible = list.slice(
+    filters.page * pageSize,
+    (filters.page + 1) * pageSize,
+  );
+  const n = picked.size;
+  const checked = list.length && list.every((r) => picked.has(r.id));
+  const tooMany = new Set([...picked, ...list.map((r) => r.id)]).size > limit;
+  const isRunning = data.runs[0]?.status === "running";
+  const bar = `<div class="between pickerbar"><div class="row"><button class="sub" data-action="pickall" ${!list.length || tooMany ? "disabled" : ""}>${checked ? "Deselect" : "Select"} all ${list.length} matches</button>
+ <button class="plain" data-action="unpick" ${n ? "" : "disabled"}>Clear</button></div><div class="row"><strong aria-live="polite">${n} selected</strong>
+ <button data-action="review" ${!n || isRunning ? "disabled" : ""}>${isRunning ? "Drill in progress" : "Review checks"} ${icon("arrow")}</button></div></div>`;
+  const rows = visible
+    .map((r) => {
+      const name =
+        r.labels["app.kubernetes.io/name"] ||
+        r.labels.app ||
+        r.labels["app.kubernetes.io/part-of"] ||
+        "";
+      const active = picked.has(r.id);
+      return `<tr class="${active ? "chosen" : ""}"><td><input aria-label="Select ${esc(r.namespace + " " + r.kind + " " + r.name)}" type="checkbox" data-resource="${esc(r.id)}" ${active ? "checked" : n >= limit ? "disabled" : ""}></td>
+   <td><b>${esc(r.name)}</b>${name ? `<br><small>${esc(name)}</small>` : ""}</td>
+   <td>${esc(r.namespace)}</td><td>${esc(r.kind)}</td>
+   <td><span class="signal ${stateOf(r)}">${esc(r.detail)}</span></td>
+   <td>${r.http ? '<span class="pill observe">GET</span>' : "Status"}</td></tr>`;
+    })
+    .join("");
+  root.innerHTML =
+    bar +
+    (tooMany
+      ? note(
+          "Select up to " +
+            limit +
+            " resources in one run. Narrow the filter or use CLI batches for larger groups.",
+        )
+      : "") +
+    (rows
+      ? table(
+          ["", "Resource", "Namespace", "Kind", "Kubernetes signal", "Checks"],
+          rows,
+        )
+      : note(
+          catalogDoc.items.length
+            ? "No resources matched these filters."
+            : "No resources found. Verify the namespace and inventory permissions.",
+        )) +
+    `<div class="between footpager"><small>${list.length} of ${catalogDoc.items.length} resources</small><div class="row"><button class="plain" data-action="prev" ${filters.page === 0 ? "disabled" : ""}>Previous</button><small>${filters.page + 1} / ${pages}</small><button class="plain" data-action="next" ${filters.page + 1 >= pages ? "disabled" : ""}>Next</button></div></div>`;
+}
+function mountCatalog() {
+  for (const el of document.querySelectorAll("[data-filter]")) {
+    const key = el.dataset.filter;
+    if (el.tagName === "SELECT") {
+      el.value = filters[key];
+      if (el.selectedIndex < 0) el.value = "";
+    }
+    filters[key] = el.value;
+    el.oninput = () => {
+      filters[key] = el.value;
+      filters.page = 0;
+      renderSelection();
+    };
+  }
+  renderSelection();
+}
+document.addEventListener("change", (e) => {
+  const id = e.target.dataset.resource;
+  if (!id) return;
+  if (e.target.checked) picked.add(id);
+  else picked.delete(id);
+  renderSelection();
+  const next = document.querySelector('[data-resource="' + id + '"]');
+  if (next) next.focus({ preventScroll: true });
+});
+function reviewChecks() {
+  const list = catalogDoc.items.filter((r) => picked.has(r.id));
+  if (!list.length || list.length !== picked.size)
+    return toast("Refresh the selection first.");
+  const paths =
+    list.length <= 8 && list.every((r) => r.http) ? catalogDoc.httpPaths : [];
+  const dialog = $("#dialog");
+  dialog.innerHTML = `<div class="between"><h2>Review checks</h2><button class="plain" aria-label="Close" data-action="close">${icon("close")}</button></div>
+ <label for="checkMode">Measurement</label><select id="checkMode">${choice("", "Kubernetes status")}${paths.map((p) => choice(p, "HTTP GET " + p)).join("")}</select>
+ <label for="checkTime">Observation window</label><select id="checkTime"><option value="30">30 seconds</option><option value="60" selected>1 minute</option><option value="300">5 minutes</option><option value="900">15 minutes</option></select>
+ <div id="reviewSummary"></div>
+ <div class="actions"><button class="sub" data-action="close">Cancel</button><button data-action="observe">Start observation</button></div>`;
+  function review() {
+    const path = $("#checkMode").value;
+    const text = path
+      ? "Confirm that these GET requests are safe for the selected Services. Only HTTP 200 counts as success."
+      : "Each status is sampled every 10 seconds. Objects without a conclusive condition can make the result inconclusive.";
+    $("#reviewSummary").innerHTML =
+      `<p>${list.length} selected · No outage</p><div class="selectedItems">${list.map((r) => `<div>${esc(path ? r.http + path : [r.namespace, r.kind, r.name].join("/"))}</div>`).join("")}</div>${note(text)}` +
+      (!paths.length
+        ? "<small>For HTTP checks, enable inventory.httpPaths and choose up to eight eligible Services.</small>"
+        : "");
+  }
+  $("#checkMode").onchange = review;
+  review();
+  dialog.showModal();
+}
+async function loadResources(force = false) {
+  const result = await api(force ? "/api/resources/refresh" : "/api/resources");
+  if (!token || location.hash !== "#resources") return;
+  catalogDoc = result;
+  const valid = new Set(result.items.map((x) => x.id));
+  let removed = 0;
+  for (const id of picked)
+    if (!valid.has(id)) {
+      picked.delete(id);
+      removed++;
+    }
+  if (removed)
+    toast(
+      "Some selected resources are no longer in scope. Review your selection.",
+    );
+}
+
 async function refresh() {
   clearTimeout(timer);
   if (!token) {
@@ -387,6 +605,7 @@ async function refresh() {
       data.cluster || data.namespace || "Local workspace";
     const menu = [
       ["overview", "home", "Overview"],
+      ["resources", "resources", "Resources"],
       ["dependencies", "net", "Dependencies"],
       ["history", "time", "History"],
       ["fleet", "fleet", "Fleet"],
@@ -398,7 +617,15 @@ async function refresh() {
       )
       .join("");
     let html;
-    if (hash === "fleet") html = fleetView();
+    if (hash === "resources") {
+      $("#content").innerHTML = title(
+        "Resources",
+        "Loading Kubernetes resource status…",
+      );
+      await loadResources();
+      if (seq !== tick || !catalogDoc) return;
+      html = catalogPage();
+    } else if (hash === "fleet") html = fleetView();
     else if (hash === "dependencies") {
       [inv, runtime] = await Promise.all([
         api("/api/inventory"),
@@ -437,13 +664,25 @@ async function refresh() {
     }
     if (seq !== tick) return;
     $("#content").innerHTML = html;
+    if (hash === "resources") mountCatalog();
     $("#footer").innerHTML =
       `<span>AutonomyGuard v${esc(data.version)}</span><span>${data.runs.length} of ${data.retention} drills retained · Local storage</span>`;
   } catch (e) {
     if (!token || !data) $("#loginerror").textContent = e.message;
+    else if (hash === "resources" && seq === tick)
+      $("#content").innerHTML =
+        title(
+          "Resources",
+          "The resource list could not be loaded.",
+          '<button data-action="retryCatalog">Try again</button>',
+        ) + note(e.message, "fail");
     else toast(e.message);
   }
-  if (token && seq === tick && location.hash !== "#fleet")
+  if (
+    token &&
+    seq === tick &&
+    !["#fleet", "#resources"].includes(location.hash)
+  )
     timer = setTimeout(
       refresh,
       data?.runs[0]?.status === "running" ? 1100 : 30000,
@@ -451,7 +690,7 @@ async function refresh() {
 }
 function showRun() {
   const dia = $("#dialog");
-  dia.innerHTML = `<div class="between"><h2>New drill</h2><button aria-label="Close" class="plain" data-action="close">${icon("close")}</button></div><label for="profile">Scenario</label><select id="profile">${data.profiles.map((p) => `<option value="${p.id}">${label[p.mode]} · ${esc(p.name)}</option>`).join("")}</select><div id="summary"></div><div class="actions"><button class="sub" data-action="close">Cancel</button><button data-action="start">${icon("play", 15)}Start drill</button></div>`;
+  dia.innerHTML = `<div class="between"><h2>New drill</h2><button aria-label="Close" class="plain" data-action="close">${icon("close")}</button></div><button class="plain" data-action="resources">Choose existing resources ${icon("arrow")}</button><label for="profile">Scenario</label><select id="profile">${data.profiles.map((p) => `<option value="${p.id}">${label[p.mode]} · ${esc(p.name)}</option>`).join("")}</select><div id="summary"></div><div class="actions"><button class="sub" data-action="close">Cancel</button><button data-action="start">${icon("play", 15)}Start drill</button></div>`;
   const change = () => {
     const p = data.profiles.find((x) => x.id === $("#profile").value);
     $("#summary").innerHTML =
@@ -484,6 +723,58 @@ document.addEventListener("click", async (e) => {
   }
   try {
     switch (b.dataset.action) {
+      case "retryCatalog":
+        await refresh();
+        break;
+      case "prev":
+        filters.page--;
+        renderSelection();
+        break;
+      case "next":
+        filters.page++;
+        renderSelection();
+        break;
+      case "pickall": {
+        const list = matched(),
+          remove = list.every((r) => picked.has(r.id));
+        for (const row of list)
+          if (remove) picked.delete(row.id);
+          else if (picked.size < catalogDoc.limit) picked.add(row.id);
+        renderSelection();
+        break;
+      }
+      case "unpick":
+        picked.clear();
+        renderSelection();
+        break;
+      case "rescan": {
+        b.disabled = true;
+        data = await api("/api/overview");
+        await loadResources(true);
+        if (location.hash === "#resources" && catalogDoc) {
+          $("#content").innerHTML = catalogPage();
+          mountCatalog();
+        }
+        break;
+      }
+      case "review":
+        reviewChecks();
+        break;
+      case "observe": {
+        b.disabled = true;
+        const res = await api("/api/assess", {
+          ids: [...picked],
+          duration: Number($("#checkTime").value),
+          httpPath: $("#checkMode").value,
+        });
+        $("#dialog").close();
+        location.hash = "drill/" + res.id;
+        break;
+      }
+      case "resources":
+        $("#dialog").close();
+        location.hash = "resources";
+        break;
       case "clear":
         fleetReport = null;
         $("#content").innerHTML = fleetView();

@@ -55,7 +55,11 @@ def api(port, path, body=None, variable="AG_TOKEN"):
         ).open(req, timeout=40) as r:
             return json.load(r)
     except urllib.error.HTTPError as ex:
-        raise ValueError("API error: " + str(ex.code)) from ex
+        try:
+            reason = json.loads(ex.read(1024)).get("error", "Request failed")
+        except (ValueError, AttributeError):
+            reason = "Request failed"
+        raise ValueError(f"API error {ex.code} · {reason}") from ex
 
 
 def save(doc, path):
@@ -190,13 +194,17 @@ class Fixture:
             print("Temporary policy removed", flush=True)
 
 
-def run(args, fixture=None):
+def run(args, fixture=None, selection=None):
     def call(path, body=None):
         return api(args.port, path, body)
 
     if fixture:
         fixture.inspect(call("overview"))
-    rid = call("runs", {"profile": args.profile})["id"]
+    rid = (
+        call("assess", selection)
+        if selection
+        else call("runs", {"profile": args.profile})
+    )["id"]
     print("Drill", rid, flush=True)
     phase = None
     started = time.monotonic()
@@ -348,6 +356,79 @@ def fleet(args):
     return 0 if len(ids) == len(sites) else 2
 
 
+def resource_command(args):
+    doc = api(args.port, "resources/refresh")
+    if doc["state"] == "disabled":
+        raise ValueError("Enable inventory in Helm and select application namespaces")
+    for err in doc["errors"]:
+        print("Partial inventory:", err, file=sys.stderr)
+    labels = []
+    for raw in args.label:
+        k, sep, v = raw.partition("=")
+        if not sep or not k:
+            raise ValueError("Use exact --label key=value filters")
+        labels.append((k, v))
+
+    def matches(r):
+        return (
+            (not args.namespace or r["namespace"] in args.namespace)
+            and (not args.kind or r["kind"].lower() in [k.lower() for k in args.kind])
+            and (not args.name or r["name"] in args.name)
+            and all(r["labels"].get(k) == v for k, v in labels)
+        )
+
+    rows = [r for r in doc["items"] if matches(r)]
+    if args.cmd == "resources":
+        print(json.dumps({**doc, "items": rows}, indent=2))
+        return 2 if doc["errors"] else 0
+    if doc["errors"]:
+        raise ValueError("Resolve inventory errors before a bulk assessment")
+    if not (args.all or args.namespace or args.kind or args.name or labels):
+        raise ValueError("Choose filters or explicitly pass --all")
+    if not rows:
+        raise ValueError("No matching resources")
+    if args.http_path:
+        if args.http_path not in doc["httpPaths"] or any(
+            not r.get("http") for r in rows
+        ):
+            raise ValueError(
+                "Select eligible Services and a path in inventory.httpPaths"
+            )
+    width = 8 if args.http_path else doc["limit"]
+    print(f"{len(rows)} resources selected")
+    for row in rows:
+        print(
+            row["namespace"],
+            row["kind"],
+            row["name"],
+            row["http"] + args.http_path if args.http_path else "",
+        )
+    if args.preview:
+        return 0
+    if len(rows) > width and not args.batches:
+        raise ValueError(f"Select up to {width} or use --batches for sequential runs")
+    if len(rows) > width and args.out:
+        raise ValueError(
+            "Omit --out for multiple windows. Each report gets its own unique file."
+        )
+    chunks = [rows[i : i + width] for i in range(0, len(rows), width)]
+    status = 0
+    for i, chunk in enumerate(chunks):
+        print(f"Window {i + 1}/{len(chunks)}")
+        status = max(
+            status,
+            run(
+                args,
+                selection=dict(
+                    ids=[r["id"] for r in chunk],
+                    duration=args.duration,
+                    httpPath=args.http_path,
+                ),
+            ),
+        )
+    return status
+
+
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
@@ -355,6 +436,37 @@ def main():
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status")
     sub.add_parser("inventory")
+    for command in ("resources", "assess"):
+        pick = sub.add_parser(command)
+        for option in ("namespace", "name", "kind", "label"):
+            pick.add_argument("--" + option, action="append", default=[])
+        if command == "assess":
+            pick.add_argument(
+                "--all",
+                action="store_true",
+                help="Include all in-scope resources when unfiltered",
+            )
+            pick.add_argument(
+                "--preview", action="store_true", help="Print targets without starting"
+            )
+            pick.add_argument(
+                "--batches",
+                action="store_true",
+                help="Split a large selection into successive windows",
+            )
+            pick.add_argument(
+                "--duration", type=int, choices=[30, 60, 300, 900], default=60
+            )
+            pick.add_argument(
+                "--http-path",
+                default="",
+                help="Use an approved Service GET path instead of status",
+            )
+            pick.add_argument("--out")
+            pick.add_argument(
+                "--gate", choices=("target", "regression", "observe"), default="observe"
+            )
+            pick.add_argument("--timeout", type=int, default=1200)
     sub.add_parser("runtime")
     sub.add_parser("snapshot")
     group = sub.add_parser("fleet")
@@ -393,6 +505,8 @@ def main():
     export.add_argument("id")
     export.add_argument("--out")
     args = parser.parse_args()
+    if args.cmd in ("resources", "assess"):
+        return resource_command(args)
     if args.cmd == "fleet":
         return fleet(args)
     if args.cmd == "diff":

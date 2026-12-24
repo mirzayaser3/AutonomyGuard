@@ -23,6 +23,14 @@ inventory:
   # Defaults to this release namespace. The installing user must be allowed to create
   # a Role and RoleBinding there. Only namespaced list permissions are granted.
   namespace: ""
+  # Optionally, list existing application namespaces instead of a single namespace.
+  namespaces: []
+  # Requires explicit cluster-level privileges. Do not mix with namespace lists or custom types.
+  allNamespaces: false
+  # Only allow safe GET paths on Services with a single named HTTP(S) port.
+  httpPaths: []
+  # Namespaced custom resources with a documented positive status condition.
+  customResources: []
 lab:
   durationSeconds: 18
   leaseSeconds: 9

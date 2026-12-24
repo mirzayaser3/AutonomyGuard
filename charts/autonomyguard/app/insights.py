@@ -105,6 +105,53 @@ def recommend(r):
             dict(title=title, evidence=evidence, action=action, verify=verify)
         )
 
+    if r["profile"].get("source") == "status":
+        if r["status"] == "cancelled":
+            add(
+                "Repeat collection",
+                "Sampling was cancelled.",
+                "Check the selected resources and duration.",
+                "Run again for the full window.",
+            )
+            return advice
+        for outcome, title, action in [
+            (
+                "fail",
+                "Review Kubernetes status",
+                "Inspect controller conditions, recent events and rollouts. For Services inspect endpoint readiness and selector labels.",
+            ),
+            (
+                "unknown",
+                "Confirm missing signals",
+                "Check inventory permissions and object replacements. For resources without a readiness condition, select the backing workloads or a service probe.",
+            ),
+        ]:
+            affected = [x for x in r["results"] if x["outcome"] == outcome]
+            if affected:
+                add(
+                    title,
+                    str(len(affected))
+                    + " affected · "
+                    + ", ".join(x["name"] for x in affected[:3]),
+                    action,
+                    "Rescan and repeat the same selection after investigation.",
+                )
+        if not advice:
+            if r["status"] == "pass":
+                add(
+                    "Check application behavior",
+                    "Selected Kubernetes signals were positive throughout the samples.",
+                    "Use an approved Service GET or an application profile to verify a user operation.",
+                    "Compare status and response samples over the same window.",
+                )
+            else:
+                add(
+                    "Repeat collection",
+                    r["message"],
+                    "Check Kubernetes API access and timing.",
+                    "Repeat the full window.",
+                )
+        return advice
     if r["status"] in ("unknown", "cancelled"):
         add(
             "Re-establish a valid measurement",

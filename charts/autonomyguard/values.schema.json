@@ -71,9 +71,63 @@
         },
         "namespace": {
           "type": "string",
-          "pattern": "^(|[a-z0-9][-a-z0-9]{0,62})$"
+          "pattern": "^(|[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)$"
+        },
+        "namespaces": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+          }
+        },
+        "allNamespaces": {
+          "type": "boolean"
+        },
+        "httpPaths": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^/[A-Za-z0-9_/-]{0,119}$"
+          }
+        },
+        "customResources": {
+          "type": "array",
+          "maxItems": 12,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "plural", "group", "version", "condition"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Za-z0-9]{0,59}$"
+              },
+              "plural": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,62}$"
+              },
+              "version": {
+                "type": "string",
+                "pattern": "^v[0-9]+((alpha|beta)[0-9]+)?$"
+              },
+              "group": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9.-]*[.][a-z0-9-]+$"
+              },
+              "condition": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9./_-]{0,127}$"
+              }
+            }
+          }
         }
-      }
+      },
+      "additionalProperties": false
     },
     "fixture": {
       "type": "object",
@@ -98,7 +152,7 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,40}$",
             "not": {
-              "pattern": "^(lab-|fixture$|relay-outage$)"
+              "pattern": "^(lab-|fixture$|relay-outage$|selection-)"
             }
           },
           "name": {

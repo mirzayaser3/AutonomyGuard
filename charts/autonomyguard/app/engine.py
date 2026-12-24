@@ -52,7 +52,7 @@ def validate_profiles(profiles):
         if (
             not re.fullmatch(r"[a-z][a-z0-9-]{0,40}", pid)
             or pid in seen
-            or pid.startswith("lab-")
+            or pid.startswith(("lab-", "selection-"))
         ):
             raise ValueError("invalid or duplicate profile ID")
         mode = p.get("mode", "staging")
@@ -184,6 +184,20 @@ def lab_profiles(duration=18, lease=9):
     ]
 
 
+def selection_signature(p):
+    # Object identities bind one run. Stable names make successive releases comparable.
+    if "source" not in p:
+        return fingerprint(p)
+    return fingerprint(
+        {
+            **p,
+            "checks": [
+                {k: v for k, v in c.items() if k != "resourceId"} for c in p["checks"]
+            ],
+        }
+    )
+
+
 def public_profile(p):
     return {
         **{
@@ -200,12 +214,14 @@ def public_profile(p):
         },
         "mode": "lab" if p["id"].startswith("lab-") else p.get("mode", "staging"),
         "lease": p.get("lease"),
-        "signature": fingerprint(p),
+        "signature": selection_signature(p),
+        **({"source": p["source"]} if "source" in p else {}),
         "checks": [
             {
                 "name": c["name"],
                 "critical": c.get("critical", True),
                 "maxLatencyMs": c.get("maxLatencyMs"),
+                **({"resourceId": c["resourceId"]} if "resourceId" in c else {}),
                 "service": urlsplit(c.get("url", "")).hostname,
             }
             for c in p["checks"]
@@ -398,24 +414,39 @@ def summarize(profile, samples):
         rows = [s for s in samples if s["phase"] == "observation"]
     result = []
     for i, c in enumerate(profile["checks"]):
-        failures = [s for s in rows if not s["checks"][i]["ok"]]
+        failures = [s for s in rows if s["checks"][i]["ok"] is False]
+        gaps = [s for s in rows if s["checks"][i]["ok"] is None]
         first = failures[0] if failures else None
         before = [
-            s["elapsed"] for s in rows if not first or s["elapsed"] < first["elapsed"]
+            s["elapsed"]
+            for s in rows
+            if s["checks"][i]["ok"] is True
+            and (not first or s["elapsed"] < first["elapsed"])
         ]
         lower = max(before, default=0)
-        hit = lower >= profile["target"]
+        hit = lower >= profile["target"] and not any(
+            g["elapsed"] <= profile["target"] for g in gaps
+        )
         fail = bool(first and first["elapsed"] <= profile["target"] and not hit)
         result.append(
             {
                 **c,
                 "lastHealthy": lower if before else None,
                 "firstFailure": first["elapsed"] if first else None,
-                "reason": first["checks"][i]["detail"] if first else None,
+                "reason": first["checks"][i]["detail"]
+                if first
+                else gaps[0]["checks"][i]["detail"]
+                if gaps
+                else None,
                 "outcome": "pass" if hit else "fail" if fail else "unknown",
                 "observations": len(rows),
                 "peakMs": max(
-                    (row["checks"][i].get("ms", 0) for row in rows), default=None
+                    (
+                        row["checks"][i]["ms"]
+                        for row in rows
+                        if "ms" in row["checks"][i]
+                    ),
+                    default=None,
                 ),
             }
         )
@@ -430,7 +461,7 @@ class Inconclusive(Exception):
     pass
 
 
-def execute(p, record, event, publish, relay=None):
+def execute(p, record, event, publish, relay=None, catalog=None):
     """Observe read-only probes, a witness, a local lab or a dedicated timed relay."""
     observe = p.get("mode") == "observe"
     relay = relay if p.get("mode") == "relay" else None
@@ -482,13 +513,17 @@ def execute(p, record, event, publish, relay=None):
             t = clock()
             stamp = now()
             w = pool.submit(witness)
-            jobs = [pool.submit(run, i) for i in range(len(p["checks"]))]
+            if "source" in p:
+                results = catalog.sample(p)
+            else:
+                jobs = [pool.submit(run, i) for i in range(len(p["checks"]))]
+                results = [j.result() for j in jobs]
             row = {
                 "at": stamp,
                 "phase": label,
                 "elapsed": round(t - (since if since is not None else start), 3),
                 "witness": w.result(),
-                "checks": [j.result() for j in jobs],
+                "checks": results,
             }
             pause(0)
             if relay:
@@ -503,7 +538,9 @@ def execute(p, record, event, publish, relay=None):
             if observe:
                 phase(
                     "observation",
-                    "Observing availability and response times. No outage is requested.",
+                    "Reading Kubernetes status. No outage is requested."
+                    if p.get("source") == "status"
+                    else "Observing availability and response times. No outage is requested.",
                 )
                 isolated = clock()
             else:
@@ -605,7 +642,7 @@ def execute(p, record, event, publish, relay=None):
                 message={
                     "pass": "Critical checks met the target at the observed sample points.",
                     "fail": "One or more critical capabilities failed within the target.",
-                    "unknown": "Sample timing cannot establish whether the target was met.",
+                    "unknown": "One or more checks lack conclusive samples through the target.",
                 }[outcome],
             )
         except Stopped:

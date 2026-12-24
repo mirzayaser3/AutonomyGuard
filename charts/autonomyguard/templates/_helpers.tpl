@@ -74,3 +74,19 @@ capabilities:
 {{- end -}}
 {{- toJson $profiles -}}
 {{- end }}
+
+{{- define "ag.scopes" -}}
+{{- $i := .Values.inventory -}}
+{{- $scopes := list (default .Release.Namespace $i.namespace) -}}
+{{- if and $i.namespace $i.namespaces -}}{{ fail "Choose inventory.namespace or inventory.namespaces" }}{{- end -}}
+{{- if and $i.allNamespaces (or $i.namespace $i.namespaces $i.customResources) -}}{{ fail "Do not combine allNamespaces with named scopes or custom resources" }}{{- end -}}
+{{- if $i.namespaces -}}{{- $scopes = $i.namespaces -}}{{- end -}}
+{{- if $i.allNamespaces -}}{{- $scopes = list "*" -}}{{- end -}}
+{{- $kinds := list "Pod" "Service" "PersistentVolumeClaim" "EndpointSlice" "Deployment" "StatefulSet" "ReplicaSet" "DaemonSet" "Job" "CronJob" "Ingress" "NetworkPolicy" "HorizontalPodAutoscaler" "PodDisruptionBudget" -}}
+{{- range $c := $i.customResources -}}
+{{- if has $c.kind $kinds -}}{{ fail "Each custom kind must be unique and distinct from the built-in kinds" }}{{- end -}}
+{{- $kinds = append $kinds $c.kind -}}
+{{- end -}}
+{{- range $path := $i.httpPaths -}}{{- if contains "//" $path -}}{{ fail "Use absolute HTTP paths without double slashes" }}{{- end -}}{{- end -}}
+{{- toJson $scopes -}}
+{{- end -}}
