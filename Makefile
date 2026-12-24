@@ -1,5 +1,5 @@
 CHART := charts/autonomyguard
-VERSION := 1.0.0
+VERSION := 1.0.1
 .PHONY: run test lint package
 run:
 	python3 -B $(CHART)/app/server.py

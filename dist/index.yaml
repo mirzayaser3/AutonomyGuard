@@ -1,9 +1,59 @@
 apiVersion: v1
 entries:
   autonomyguard:
+  - annotations:
+      artifacthub.io/category: monitoring-logging
+      artifacthub.io/changes: |
+        - kind: added
+          description: Added the AutonomyGuard icon, screenshots and links to the guided pilot and report.
+        - kind: changed
+          description: Updated the Helm chart description and discovery keywords. The application remains at 1.0.0.
+      artifacthub.io/links: |
+        - name: Guided staging assessment
+          url: https://github.com/mirzayaser3/AutonomyGuard/blob/main/docs/PILOT.md
+        - name: Sample continuity report
+          url: https://github.com/mirzayaser3/AutonomyGuard/blob/main/docs/sample-report.png
+        - name: Example values
+          url: https://github.com/mirzayaser3/AutonomyGuard/tree/main/examples
+        - name: Request a guided pilot
+          url: https://github.com/mirzayaser3/AutonomyGuard/issues/new?template=pilot.yml
+        - name: Report an issue
+          url: https://github.com/mirzayaser3/AutonomyGuard/issues
+      artifacthub.io/screenshots: |
+        - title: Identity outage results from the disposable lab
+          url: https://raw.githubusercontent.com/mirzayaser3/AutonomyGuard/main/docs/sample-report.png
+        - title: Selecting Kubernetes resources using example workloads
+          url: https://raw.githubusercontent.com/mirzayaser3/AutonomyGuard/main/docs/resources-preview.png
+    apiVersion: v2
+    appVersion: 1.0.0
+    created: "2026-12-24T13:59:29.964508801+01:00"
+    description: Measure how long Kubernetes applications stay usable during a dependency
+      outage. Run guided staging drills, check recovery and export continuity reports.
+    digest: ac1f23a0a17fe48534c88dbcbdd9c629d8be57a1418795cc80cf6f03ef4c4979
+    home: https://github.com/mirzayaser3/AutonomyGuard
+    icon: https://raw.githubusercontent.com/mirzayaser3/AutonomyGuard/main/docs/autonomyguard.png
+    keywords:
+    - kubernetes
+    - resilience
+    - continuity
+    - dependency-outage
+    - reliability
+    - chaos-engineering
+    - recovery
+    kubeVersion: '>=1.25.0-0'
+    maintainers:
+    - name: mirzayaser3
+      url: https://github.com/mirzayaser3
+    name: autonomyguard
+    sources:
+    - https://github.com/mirzayaser3/AutonomyGuard/tree/main/charts/autonomyguard
+    type: application
+    urls:
+    - autonomyguard-1.0.1.tgz
+    version: 1.0.1
   - apiVersion: v2
     appVersion: 1.0.0
-    created: "2026-12-24T13:24:17.746032629+01:00"
+    created: "2026-12-24T13:59:29.961369753+01:00"
     description: Assess service continuity, observe runtime dependencies and compare
       Kubernetes installations
     digest: 4e58f6ea20672c899c04046547d548cac49c07905f5ebac329c79c25722eac4c
@@ -21,7 +71,7 @@ entries:
     version: 1.0.0
   - apiVersion: v2
     appVersion: 0.7.0
-    created: "2026-12-24T13:24:17.743525716+01:00"
+    created: "2026-12-24T13:59:29.959527366+01:00"
     description: Assess service continuity, observe runtime dependencies and compare
       Kubernetes installations
     digest: 7e597feffb7d0f2fa950923739ce01c0dd06e2e2f5ad2800d284420cdc2b8468
@@ -39,7 +89,7 @@ entries:
     version: 0.7.0
   - apiVersion: v2
     appVersion: 0.6.0
-    created: "2026-12-24T13:24:17.741068847+01:00"
+    created: "2026-12-24T13:59:29.957703927+01:00"
     description: Assess service continuity, observe runtime dependencies and compare
       Kubernetes installations
     digest: 0d5c46ad08dda845756e7f5785d4c22dcb1e68dfbf5859d0b5bfee7e1d890203
@@ -55,4 +105,4 @@ entries:
     urls:
     - autonomyguard-0.6.0.tgz
     version: 0.6.0
-generated: "2026-12-24T13:24:17.738250705+01:00"
+generated: "2026-12-24T13:59:29.956110687+01:00"

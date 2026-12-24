@@ -17,14 +17,14 @@ jobs:
       - run: |
           make test lint
           (cd dist && sha256sum -c SHA256SUMS)
-          helm lint --strict dist/autonomyguard-1.0.0.tgz
+          helm lint --strict dist/autonomyguard-1.0.1.tgz
       - uses: helm/kind-action@v1
         with:
           cluster_name: ag-ci
       - name: Install and exercise one lab
         run: |
           set -euo pipefail
-          helm install guard dist/autonomyguard-1.0.0.tgz -f examples/relay-demo.yaml -n ag-lab-ci --create-namespace --wait --timeout 5m --set persistence.enabled=false
+          helm install guard dist/autonomyguard-1.0.1.tgz -f examples/relay-demo.yaml -n ag-lab-ci --create-namespace --wait --timeout 5m --set persistence.enabled=false
           helm test guard -n ag-lab-ci
           kubectl -n ag-lab-ci port-forward svc/guard-ag 18080:8080 >/tmp/forward.log 2>&1 &
           pf=$!

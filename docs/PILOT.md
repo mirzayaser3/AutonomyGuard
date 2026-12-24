@@ -39,7 +39,7 @@ LAB_CONFIG="$HOME/.kube/my-pilot.yaml"
 LAB_CONTEXT=kind-my-pilot
 ROOT=https://raw.githubusercontent.com/mirzayaser3/AutonomyGuard/main/dist
 
-helm install guard autonomyguard --repo "$ROOT" --version 1.0.0 \
+helm install guard autonomyguard --repo "$ROOT" --version 1.0.1 \
   --kubeconfig "$LAB_CONFIG" --kube-context "$LAB_CONTEXT" \
   -n ag-lab-pilot --create-namespace -f "$ROOT/examples/pilot.yaml" \
   --wait --timeout 5m --atomic

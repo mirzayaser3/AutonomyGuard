@@ -1,10 +1,14 @@
-# AutonomyGuard 1.0.0
+# AutonomyGuard
+
+<img src="https://raw.githubusercontent.com/mirzayaser3/AutonomyGuard/main/docs/autonomyguard.png" width="72" height="72" alt="AutonomyGuard logo">
+
+Helm chart **1.0.1** · Application **1.0.0**
 
 **How long can your application keep serving users when a dependency goes offline?**
 
 Choose a Kubernetes workload, review the dependency and measure the business operations that matter. AutonomyGuard records the last healthy sample, first observed failure and recovery. You can compare the same exercise after a fix.
 
-[Request a guided pilot](https://github.com/mirzayaser3/AutonomyGuard/issues/new?template=pilot.yml) · [Pilot guide](https://github.com/mirzayaser3/AutonomyGuard/blob/main/docs/PILOT.md) · [Sample report](https://github.com/mirzayaser3/AutonomyGuard/blob/main/docs/sample-report.png) · [Helm chart](https://raw.githubusercontent.com/mirzayaser3/AutonomyGuard/main/dist/autonomyguard-1.0.0.tgz)
+[Request a guided pilot](https://github.com/mirzayaser3/AutonomyGuard/issues/new?template=pilot.yml) · [Pilot guide](https://github.com/mirzayaser3/AutonomyGuard/blob/main/docs/PILOT.md) · [Sample report](https://github.com/mirzayaser3/AutonomyGuard/blob/main/docs/sample-report.png) · [Helm chart](https://raw.githubusercontent.com/mirzayaser3/AutonomyGuard/main/dist/autonomyguard-1.0.1.tgz)
 
 **For guided development and staging pilots.** The dashboard and probes run inside your environment. No SaaS account, external database, application changes or service mesh is required for resource status checks. Live Kubernetes validation of this version is pending. The pilot request form is public. Do not post private information.
 
@@ -26,7 +30,7 @@ APP_NS=shop
 
 helm install guard autonomyguard \
   --repo https://raw.githubusercontent.com/mirzayaser3/AutonomyGuard/main/dist \
-  --version 1.0.0 --kube-context "$CTX" \
+  --version 1.0.1 --kube-context "$CTX" \
   -n autonomyguard --create-namespace \
   --set-string inventory.namespace="$APP_NS" \
   --set persistence.enabled=false --wait --timeout 5m --atomic
@@ -132,7 +136,7 @@ To remove the temporary release, stop the port forward and run `helm uninstall g
 | 0.6 · Fleet assessment | Collect recent results from 2–32 installations and open the JSON locally in the Fleet tab. |
 | 0.7 · Resource picker | Select existing resources by namespace, kind and labels. Compare native signals or allowlisted HTTP GETs. |
 
-The 1.0 release adds guided selection, review, role-specific tokens, activity history and exportable HTML reports. The published chart version is 1.0.0.
+The 1.0 release adds guided selection, review, role-specific tokens, activity history and exportable HTML reports. The published chart version is 1.0.1.
 
 ## Operator CLI and example configurations
 
@@ -143,7 +147,7 @@ ROOT=https://raw.githubusercontent.com/mirzayaser3/AutonomyGuard/main/dist
 mkdir -p scripts examples
 curl -fsSLo SHA256SUMS "$ROOT/SHA256SUMS"
 curl -fsSLo scripts/guard.py "$ROOT/scripts/guard.py"
-curl -fsSLo autonomyguard-1.0.0.tgz "$ROOT/autonomyguard-1.0.0.tgz"
+curl -fsSLo autonomyguard-1.0.1.tgz "$ROOT/autonomyguard-1.0.1.tgz"
 curl -fsSLo scripts/quickstart.sh "$ROOT/scripts/quickstart.sh"
 for name in observe discovery relay-demo external staging kind resources guided pilot; do
   curl -fsSLo "examples/$name.yaml" "$ROOT/examples/$name.yaml"
@@ -172,7 +176,7 @@ Use `assess --all --preview` to see every visible target, then `assess --all --b
 
 Adapt `examples/observe.yaml` to an existing test application. Each profile may define up to eight safe HTTP(S) GETs to explicit Service DNS names of the form `service.namespace.svc.cluster.local`. Set `status` to the expected 2xx code, `contains` to a distinct marker within the first 64 KiB, `maxLatencyMs` to an optional time budget and `critical: false` for supplementary checks. Use synthetic data. URLs and markers go into a ConfigMap and Helm release, so keep credentials out of them. Redirects, query strings and user-controlled destinations are unsupported. The Python image must trust the TLS issuer.
 
-For example, after editing the file, install a separate release with `helm install observe autonomyguard/autonomyguard --version 1.0.0 --kube-context "$CTX" -n ag-lab-observe --create-namespace -f examples/observe.yaml --wait`. The Service and Deployment for this release are `observe-ag`. Select the configured observation in **Plan**.
+For example, after editing the file, install a separate release with `helm install observe autonomyguard/autonomyguard --version 1.0.1 --kube-context "$CTX" -n ag-lab-observe --create-namespace -f examples/observe.yaml --wait`. The Service and Deployment for this release are `observe-ag`. Select the configured observation in **Plan**.
 
 Observation measures availability and latency without introducing faults. In `mode: staging`, provide an uncached witness that reports a distinct error only when its upstream is unavailable. See `examples/staging.yaml`. Wait for `await_isolation` before interrupting the approved staging dependency yourself. Restore it at `await_recovery` or immediately after cancellation, interruption or any error. A failed baseline or unreachable witness produces an inconclusive result.
 
@@ -187,7 +191,7 @@ An empty list can indicate missing instrumentation or idle services. TCP-only tr
 Install `examples/relay-demo.yaml` in a **dedicated disposable** namespace. The demo uses an unprivileged NGINX image, a nine-second cache and a local HTTP origin. It needs no external API. Replace the namespace in the token and port-forward commands with `ag-lab-demo`.
 
 ```sh
-helm install guard autonomyguard/autonomyguard --version 1.0.0 \
+helm install guard autonomyguard/autonomyguard --version 1.0.1 \
   --kube-context "$CTX" -n ag-lab-demo --create-namespace \
   -f examples/relay-demo.yaml --wait --timeout 5m
 ```
@@ -268,7 +272,7 @@ Before upgrading from 0.1.0 or 0.6.0, finish any drills, export evidence, make a
 umask 077
 helm get values guard --kube-context "$CTX" -n autonomyguard -o yaml > previous.private.yaml
 # Review the file, using an empty YAML mapping {} if it contains only null.
-helm upgrade guard autonomyguard/autonomyguard --version 1.0.0 \
+helm upgrade guard autonomyguard/autonomyguard --version 1.0.1 \
   --kube-context "$CTX" -n autonomyguard -f previous.private.yaml \
   --set-string clusterName=my-lab --wait --timeout 5m --atomic
 ```

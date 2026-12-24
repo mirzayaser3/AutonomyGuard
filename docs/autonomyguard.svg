@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="name">
+  <title id="name">AutonomyGuard</title>
+  <path fill="#006956" d="M256 16 462 92v128c0 121-79 216-206 276C129 436 50 341 50 220V92Z"/>
+  <path fill="#00816b" d="M256 16v480C129 436 50 341 50 220V92Z"/>
+  <path fill="#00574e" d="M256 496c91-52 151-121 172-214l34-66v4c0 121-79 216-206 276Z"/>
+  <path d="M109 266h46l59-123 68 189 42-91h62" fill="none" stroke="#fff" stroke-width="33" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="m282 332 42-91h62" fill="none" stroke="#86f3bb" stroke-width="33" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="386" cy="241" r="28" fill="#86f3bb"/>
+</svg>

@@ -1,9 +1,45 @@
 apiVersion: v2
 name: autonomyguard
-description: Assess service continuity, observe runtime dependencies and compare Kubernetes installations
+description: Measure how long Kubernetes applications stay usable during a dependency outage. Run guided staging drills, check recovery and export continuity reports.
 type: application
-version: 1.0.0
+version: 1.0.1
 appVersion: "1.0.0"
 kubeVersion: ">=1.25.0-0"
-keywords: [resilience, reliability, continuity, kubernetes]
+keywords:
+  - kubernetes
+  - resilience
+  - continuity
+  - dependency-outage
+  - reliability
+  - chaos-engineering
+  - recovery
 home: https://github.com/mirzayaser3/AutonomyGuard
+icon: https://raw.githubusercontent.com/mirzayaser3/AutonomyGuard/main/docs/autonomyguard.png
+maintainers:
+  - name: mirzayaser3
+    url: https://github.com/mirzayaser3
+sources:
+  - https://github.com/mirzayaser3/AutonomyGuard/tree/main/charts/autonomyguard
+annotations:
+  artifacthub.io/category: monitoring-logging
+  artifacthub.io/changes: |
+    - kind: added
+      description: Added the AutonomyGuard icon, screenshots and links to the guided pilot and report.
+    - kind: changed
+      description: Updated the Helm chart description and discovery keywords. The application remains at 1.0.0.
+  artifacthub.io/links: |
+    - name: Guided staging assessment
+      url: https://github.com/mirzayaser3/AutonomyGuard/blob/main/docs/PILOT.md
+    - name: Sample continuity report
+      url: https://github.com/mirzayaser3/AutonomyGuard/blob/main/docs/sample-report.png
+    - name: Example values
+      url: https://github.com/mirzayaser3/AutonomyGuard/tree/main/examples
+    - name: Request a guided pilot
+      url: https://github.com/mirzayaser3/AutonomyGuard/issues/new?template=pilot.yml
+    - name: Report an issue
+      url: https://github.com/mirzayaser3/AutonomyGuard/issues
+  artifacthub.io/screenshots: |
+    - title: Identity outage results from the disposable lab
+      url: https://raw.githubusercontent.com/mirzayaser3/AutonomyGuard/main/docs/sample-report.png
+    - title: Selecting Kubernetes resources using example workloads
+      url: https://raw.githubusercontent.com/mirzayaser3/AutonomyGuard/main/docs/resources-preview.png
