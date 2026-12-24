@@ -1,0 +1,13 @@
+AutonomyGuard {{ .Chart.AppVersion }} preview uses a local port forward.
+Use the same kubeconfig and context as this Helm release.
+Run in separate terminals. Keep the token private.
+
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "ag.name" . }} -- cat {{ if .Values.existingSecret }}/keys{{ else }}/data{{ end }}/access-token; echo
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "ag.name" . }} 8080:8080
+
+Open http://127.0.0.1:8080 and paste the token.
+{{ if not .Values.persistence.enabled }}Ephemeral mode: deleting the pod loses local history and any generated keys.{{ end }}
+{{ if .Values.fixture.enabled }}Fixture enabled. Run the operator CLI only in the dedicated lab namespace.{{ end }}
+
+{{ if .Values.relay.enabled }}Lab relay enabled at http://{{ include "ag.name" . }}-relay.{{ .Release.Namespace }}.svc.cluster.local:8091/value
+The relay outage affects all clients of this fixed URL. Use only a dedicated lab.{{ end }}

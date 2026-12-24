@@ -1,0 +1,13 @@
+data/
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.key
+access-token
+autonomyguard-*.json
+.ruff_cache/
+fleet*.json
+*-report.json
+*.sqlite*
+*.private.yaml

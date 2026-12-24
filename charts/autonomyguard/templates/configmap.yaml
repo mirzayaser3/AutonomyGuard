@@ -1,0 +1,10 @@
+{{- if ge (int .Values.lab.leaseSeconds) (int .Values.lab.durationSeconds) }}{{ fail "lab.leaseSeconds must be shorter than lab.durationSeconds" }}{{ end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ag.name" . }}-app
+  labels:
+    {{- include "ag.labels" . | nindent 4 }}
+data:
+  profiles.json: {{ include "ag.profiles" . | quote }}
+  {{- (.Files.Glob "app/*").AsConfig | nindent 2 }}

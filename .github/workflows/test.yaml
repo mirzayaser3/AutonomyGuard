@@ -1,0 +1,40 @@
+name: Test and package
+on: [workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.18.6
+      - run: make test package
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: ag-ci
+      - name: Install and exercise one lab
+        run: |
+          set -euo pipefail
+          helm install guard dist/autonomyguard-0.6.0.tgz -f examples/relay-demo.yaml -n ag-lab-ci --create-namespace --wait --timeout 5m --set persistence.enabled=false
+          helm test guard -n ag-lab-ci
+          kubectl -n ag-lab-ci port-forward svc/guard-ag 18080:8080 >/tmp/forward.log 2>&1 &
+          pf=$!
+          trap 'kill "$pf" || true' EXIT
+          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:18080/readyz
+          AG_TOKEN="$(kubectl -n ag-lab-ci exec deploy/guard-ag -- cat /data/access-token)"
+          echo "::add-mask::$AG_TOKEN"
+          export AG_TOKEN
+          python3 scripts/guard.py --port 18080 run lab-identity --out ci-report.json
+          python3 -c 'import json; d=json.load(open("ci-report.json")); assert d["verified"] and d["report"]["phase"]=="complete" and d["report"]["status"]=="fail"'
+          python3 scripts/guard.py --port 18080 run relay-outage --timeout 100 --out relay-report.json
+          python3 -c 'import json; d=json.load(open("relay-report.json")); r=d["report"]; assert d["verified"] and r["phase"]=="complete" and r["relay"]["blocked"]>0 and r["status"]=="fail"'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: helm-chart
+          path: dist/*.tgz

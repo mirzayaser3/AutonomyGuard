@@ -1,0 +1,279 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "image": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 1
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^(|sha256:[0-9a-f]{64})$"
+        },
+        "pullPolicy": {
+          "enum": ["Always", "IfNotPresent", "Never"]
+        }
+      }
+    },
+    "retention": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 500
+    },
+    "lab": {
+      "type": "object",
+      "properties": {
+        "durationSeconds": {
+          "type": "integer",
+          "minimum": 3,
+          "maximum": 600
+        },
+        "leaseSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 599
+        }
+      }
+    },
+    "persistence": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "retain": {
+          "type": "boolean"
+        },
+        "size": {
+          "type": "string",
+          "minLength": 1
+        },
+        "existingClaim": {
+          "type": "string"
+        },
+        "storageClass": {
+          "type": "string"
+        }
+      }
+    },
+    "inventory": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "namespace": {
+          "type": "string",
+          "pattern": "^(|[a-z0-9][-a-z0-9]{0,62})$"
+        }
+      }
+    },
+    "fixture": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "existingSecret": {
+      "type": "string"
+    },
+    "profiles": {
+      "type": "array",
+      "maxItems": 23,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "dependency", "checks"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,40}$",
+            "not": {
+              "pattern": "^(lab-|fixture$|relay-outage$)"
+            }
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "dependency": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 604800
+          },
+          "interval": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600
+          },
+          "target": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 604800
+          },
+          "grace": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1800
+          },
+          "timeout": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "witness": {
+            "$ref": "#/definitions/probe"
+          },
+          "checks": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "$ref": "#/definitions/probe"
+            }
+          },
+          "mode": {
+            "enum": ["observe", "staging"]
+          }
+        },
+        "oneOf": [
+          {
+            "required": ["mode"],
+            "properties": {
+              "mode": {
+                "const": "observe"
+              }
+            },
+            "not": {
+              "required": ["witness"]
+            }
+          },
+          {
+            "required": ["witness"],
+            "properties": {
+              "mode": {
+                "const": "staging"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "clusterName": {
+      "type": "string",
+      "pattern": "^([a-zA-Z0-9][a-zA-Z0-9_.-]{0,62})?$"
+    },
+    "discovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "namespace": {
+          "type": "string",
+          "pattern": "^(|[a-z0-9][-a-z0-9]{0,62})$"
+        },
+        "prometheusUrl": {
+          "type": "string",
+          "pattern": "^(https?://[a-z0-9][-a-z0-9]*[.][a-z0-9][-a-z0-9]*[.]svc[.]cluster[.]local(:[0-9]{1,5})?)?$"
+        }
+      }
+    },
+    "relay": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "demo": {
+          "type": "boolean"
+        },
+        "demoImage": {
+          "type": "string",
+          "minLength": 1
+        },
+        "upstream": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^(https://[a-zA-Z0-9][-a-zA-Z0-9.]*[.][a-zA-Z0-9-]+(:443)?(/[a-zA-Z0-9/~_.-]*)?)?$"
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "minimum": 3,
+          "maximum": 300
+        },
+        "targetSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300
+        },
+        "checks": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/definitions/probe"
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "probe": {
+      "type": "object",
+      "required": ["name", "url"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https?://[a-z0-9-]+[.][a-z0-9-]+[.]svc[.]cluster[.]local(:[0-9]+)?(/[^?# ]*)?$",
+          "maxLength": 512
+        },
+        "status": {
+          "type": "integer",
+          "minimum": 200,
+          "maximum": 299
+        },
+        "failureStatus": {
+          "type": "integer",
+          "minimum": 400,
+          "maximum": 599
+        },
+        "contains": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "critical": {
+          "type": "boolean"
+        },
+        "maxLatencyMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60000
+        }
+      }
+    }
+  }
+}

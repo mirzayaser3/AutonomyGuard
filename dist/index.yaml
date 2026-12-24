@@ -1,0 +1,22 @@
+apiVersion: v1
+entries:
+  autonomyguard:
+  - apiVersion: v2
+    appVersion: 0.6.0
+    created: "2026-12-24T03:57:50.656203158+01:00"
+    description: Assess service continuity, observe runtime dependencies and compare
+      Kubernetes installations
+    digest: 0d5c46ad08dda845756e7f5785d4c22dcb1e68dfbf5859d0b5bfee7e1d890203
+    home: https://github.com/mirzayaser3/AutonomyGuard
+    keywords:
+    - resilience
+    - reliability
+    - continuity
+    - kubernetes
+    kubeVersion: '>=1.25.0-0'
+    name: autonomyguard
+    type: application
+    urls:
+    - autonomyguard-0.6.0.tgz
+    version: 0.6.0
+generated: "2026-12-24T03:57:50.652558382+01:00"

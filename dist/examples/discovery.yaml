@@ -1,0 +1,4 @@
+discovery:
+  enabled: true
+  namespace: shop
+  prometheusUrl: http://prometheus.monitoring.svc.cluster.local:9090

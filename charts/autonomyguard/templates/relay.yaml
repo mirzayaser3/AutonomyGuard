@@ -1,0 +1,132 @@
+{{- if .Values.relay.enabled }}
+{{- $name := include "ag.name" . }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-relay
+  labels:
+    {{- include "ag.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "ag.selector" . | nindent 4 }}
+  ports:
+    - {name: http, port: 8091, targetPort: relay}
+{{- if .Values.relay.demo }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-demo
+  labels:
+    {{- include "ag.labels" . | nindent 4 }}
+data:
+  nginx.conf: |
+    worker_processes 1;
+    pid /tmp/nginx.pid;
+    error_log stderr warn;
+    events { worker_connections 128; }
+    http {
+      access_log off;
+      client_body_temp_path /tmp/body;
+      proxy_temp_path /tmp/proxy;
+      fastcgi_temp_path /tmp/fastcgi;
+      uwsgi_temp_path /tmp/uwsgi;
+      scgi_temp_path /tmp/scgi;
+      proxy_cache_path /tmp/cache keys_zone=demo:1m max_size=8m inactive=20s;
+      server {
+        listen 8080;
+        proxy_connect_timeout 2s;
+        proxy_read_timeout 3s;
+        proxy_pass_request_headers off;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        location = /origin { return 200 "lab response"; }
+        location = /live { return 200 "alive"; }
+        location = /fresh {
+          proxy_pass http://{{ $name }}-relay.{{ .Release.Namespace }}.svc.cluster.local:8091/value;
+        }
+        location = /cached {
+          proxy_cache demo;
+          proxy_cache_valid 200 9s;
+          proxy_cache_key "demo";
+          proxy_pass http://{{ $name }}-relay.{{ .Release.Namespace }}.svc.cluster.local:8091/value;
+        }
+        location / { return 404; }
+      }
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-demo
+  labels:
+    {{- include "ag.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+    app.kubernetes.io/name: autonomyguard
+    app.kubernetes.io/component: nginx-demo
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-demo
+  labels:
+    {{- include "ag.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: &labels
+      app.kubernetes.io/instance: {{ .Release.Name | quote }}
+      app.kubernetes.io/name: autonomyguard
+      app.kubernetes.io/component: nginx-demo
+  template:
+    metadata:
+      labels: *labels
+      annotations:
+        autonomyguard/version: {{ .Chart.Version | quote }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "ag.security" . | nindent 8 }}
+        fsGroup: 10001
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: nginx
+          image: {{ .Values.relay.demoImage | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["nginx", "-c", "/opt/config/nginx.conf", "-g", "daemon off;"]
+          ports:
+            - {name: http, containerPort: 8080}
+          securityContext:
+            {{- include "ag.container" . | nindent 12 }}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 250m, memory: 64Mi}
+          readinessProbe:
+            httpGet: {path: /live, port: http}
+          volumeMounts:
+            - {name: config, mountPath: /opt/config, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap: {name: {{ $name }}-demo}
+        - name: tmp
+          emptyDir: {sizeLimit: 24Mi}
+{{- end }}
+{{- end }}

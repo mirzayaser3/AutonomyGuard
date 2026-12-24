@@ -1,0 +1,17 @@
+profiles:
+  - id: catalog
+    name: Catalog availability
+    dependency: Catalog service
+    mode: observe
+    interval: 2
+    duration: 60
+    target: 60
+    timeout: 3
+    checks:
+      - name: Product listing
+        url: http://catalog.shop.svc.cluster.local:8080/products
+        contains: products
+        maxLatencyMs: 750
+      - name: Readiness
+        url: http://catalog.shop.svc.cluster.local:8080/ready
+        critical: false

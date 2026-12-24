@@ -1,0 +1,72 @@
+{{- if .Values.fixture.enabled }}
+{{- range $role := list "origin" "client" }}
+{{- $name := printf "%s-%s" (include "ag.name" $) $role }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ag.labels" $ | nindent 4 }}
+spec:
+  selector:
+    autonomyguard.io/fixture: {{ $name }}
+  ports:
+    - {name: http, port: 8080, targetPort: 8080}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ag.labels" $ | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      autonomyguard.io/fixture: {{ $name }}
+  template:
+    metadata:
+      labels:
+        autonomyguard.io/fixture: {{ $name }}
+        app.kubernetes.io/instance: {{ $.Release.Name | quote }}
+        app.kubernetes.io/component: fixture
+      annotations:
+        checksum/fixture: {{ $.Files.Get "app/fixture.py" | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "ag.security" $ | nindent 8 }}
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: fixture
+          image: {{ include "ag.image" $ | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: ["python","-B","-u","/opt/ag/fixture.py"]
+          {{- if eq $role "client" }}
+          env:
+            - name: FIXTURE_ORIGIN
+              value: {{ printf "%s-origin.%s.svc.cluster.local" (include "ag.name" $) $.Release.Namespace | quote }}
+          {{- end }}
+          securityContext:
+            {{- include "ag.container" $ | nindent 12 }}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 96Mi}
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /live, port: http}
+          volumeMounts:
+            - {name: app, mountPath: /opt/ag, readOnly: true}
+      volumes:
+        - name: app
+          configMap:
+            name: {{ include "ag.name" $ }}-app
+            items:
+              - {key: fixture.py, path: fixture.py}
+{{ end }}
+{{- end }}

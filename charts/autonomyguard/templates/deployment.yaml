@@ -1,0 +1,111 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ag.name" . }}
+  labels:
+    {{- include "ag.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "ag.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ag.selector" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "ag.name" . }}
+      automountServiceAccountToken: {{ .Values.inventory.enabled }}
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        {{- include "ag.security" . | nindent 8 }}
+        fsGroup: 10001
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: dashboard
+          image: {{ include "ag.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-B", "-u", "/opt/ag/server.py"]
+          env:
+            - {name: AG_BIND, value: "0.0.0.0"}
+            - {name: AG_CLUSTER, value: {{ .Values.clusterName | quote }}}
+            {{- if .Values.discovery.enabled }}
+            - {name: AG_PROMETHEUS, value: {{ required "Set discovery.prometheusUrl" .Values.discovery.prometheusUrl | quote }}}
+            - {name: AG_SOURCE_NAMESPACE, value: {{ coalesce .Values.discovery.namespace .Values.inventory.namespace .Release.Namespace | quote }}}
+            {{- end }}
+            {{- if .Values.relay.enabled }}
+            {{- $origin := printf "http://%s-demo.%s.svc.cluster.local:8080/origin" (include "ag.name" .) .Release.Namespace }}
+            - {name: AG_RELAY_URL, value: {{ default $origin .Values.relay.upstream | quote }}}
+            {{- if and .Values.relay.demo (not .Values.relay.upstream) }}
+            - {name: AG_LOCAL_ORIGIN, value: {{ $origin | quote }}}
+            {{- end }}
+            {{- end }}
+            - {name: AG_DATA, value: "/data"}
+            - {name: AG_PROFILES, value: "/opt/ag/profiles.json"}
+            - {name: AG_KEEP, value: {{ .Values.retention | quote }}}
+            - {name: AG_LEASE, value: {{ .Values.lab.leaseSeconds | quote }}}
+            - {name: AG_DURATION, value: {{ .Values.lab.durationSeconds | quote }}}
+            {{- if .Values.inventory.enabled }}
+            - {name: AG_NAMESPACE, value: {{ default .Release.Namespace .Values.inventory.namespace | quote }}}
+            {{- end }}
+            {{- if .Values.existingSecret }}
+            - {name: AG_SECRET_DIR, value: "/keys"}
+            {{- end }}
+          ports:
+            - {name: http, containerPort: 8080}
+            {{- if .Values.relay.enabled }}
+            - {name: relay, containerPort: 8091}
+            {{- end }}
+          securityContext:
+            {{- include "ag.container" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            timeoutSeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            timeoutSeconds: 3
+            periodSeconds: 15
+          volumeMounts:
+            - {name: app, mountPath: /opt/ag, readOnly: true}
+            - {name: data, mountPath: /data}
+            {{- if .Values.existingSecret }}
+            - {name: keys, mountPath: /keys, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: app
+          configMap:
+            name: {{ include "ag.name" . }}-app
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-data" (include "ag.name" .)) .Values.persistence.existingClaim }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- if .Values.existingSecret }}
+        - name: keys
+          secret:
+            secretName: {{ .Values.existingSecret | quote }}
+            defaultMode: 0440
+        {{- end }}

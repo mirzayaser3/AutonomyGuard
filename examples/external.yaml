@@ -1,0 +1,11 @@
+# Replace the reserved example host with a dedicated public test origin you control.
+# Configure the lab application's upstream to read http://guard-ag-relay:8091/value
+relay:
+  enabled: true
+  upstream: https://origin.example.com/public-test-data
+  checks:
+    - name: Fresh lookup
+      url: http://catalog.ag-lab-shop.svc.cluster.local:8080/fresh
+    - name: Browse cached catalog
+      url: http://catalog.ag-lab-shop.svc.cluster.local:8080/browse
+      contains: products

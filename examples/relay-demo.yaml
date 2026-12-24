@@ -1,0 +1,5 @@
+relay:
+  enabled: true
+  demo: true
+  durationSeconds: 18
+  targetSeconds: 18

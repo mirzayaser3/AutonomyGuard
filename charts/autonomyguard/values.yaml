@@ -1,0 +1,56 @@
+# The chart ships its own application source. Mirror this official base image for offline use.
+image:
+  repository: docker.io/library/python
+  tag: "3.13-slim"
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+resources:
+  requests: {cpu: 50m, memory: 64Mi}
+  limits: {cpu: "1", memory: 384Mi}
+persistence:
+  enabled: true
+  size: 1Gi
+  storageClass: ""
+  existingClaim: ""
+  # Helm will leave this chart-created volume claim behind on uninstall.
+  retain: true
+# Optional pre-existing Secret with two different, random 32+ character printable ASCII values.
+# Keys: access-token and evidence.key. Otherwise created on the data volume at first start.
+existingSecret: ""
+inventory:
+  enabled: true
+  # Defaults to this release namespace. The installing user must be allowed to create
+  # a Role and RoleBinding there. Only namespaced list permissions are granted.
+  namespace: ""
+lab:
+  durationSeconds: 18
+  leaseSeconds: 9
+fixture:
+  # Extra test services for a real CNI drill. Restricted to ag-lab-* namespaces.
+  enabled: false
+retention: 50
+# Each profile is a set of operator-approved GET probes. See examples/staging.yaml.
+profiles: []
+nodeSelector: {}
+tolerations: []
+podAnnotations: {}
+
+# Optional human-readable name. Otherwise an installation ID is generated on the volume.
+clusterName: ""
+discovery:
+  enabled: false
+  # The root URL of an existing Prometheus Service with Istio source metrics.
+  prometheusUrl: ""
+  # Blank inherits the inventory namespace or this release namespace.
+  namespace: ""
+relay:
+  # Disabled unless explicitly enabled in an ag-lab-* namespace.
+  enabled: false
+  demo: false
+  # An empty URL is permitted only with demo=true and selects the local origin.
+  upstream: ""
+  durationSeconds: 18
+  targetSeconds: 18
+  checks: []
+  demoImage: docker.io/nginxinc/nginx-unprivileged:stable-alpine

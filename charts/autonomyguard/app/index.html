@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AutonomyGuard · Kubernetes resilience</title>
+
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/ui.js"></script>
+  </head>
+  <body>
+    <section id="signin" hidden>
+      <div class="auth">
+        <div id="brand"></div>
+        <h1>Open your workspace</h1>
+        <p>Use the access token from your AutonomyGuard installation.</p>
+        <form id="login">
+          <label for="token">Access token</label>
+          <input
+            id="token"
+            autocomplete="current-password"
+            type="password"
+            placeholder="Paste access token"
+            required
+          />
+          <p class="err" role="alert" id="loginerror"></p>
+          <button>Sign in</button>
+        </form>
+        <small>Your token stays in this browser tab.</small>
+      </div>
+    </section>
+    <div id="workspace" hidden>
+      <header>
+        <div class="shell head">
+          <div id="logo"></div>
+          <nav id="nav"></nav>
+          <div class="account">
+            <span id="scope"></span
+            ><button
+              class="plain"
+              id="logout"
+              title="Sign out"
+              aria-label="Sign out"
+            ></button>
+          </div>
+        </div>
+      </header>
+      <main class="shell" id="content"></main>
+      <footer class="shell" id="footer"></footer>
+    </div>
+    <dialog id="dialog"></dialog>
+    <div role="status" id="toast" hidden></div>
+  </body>
+</html>
