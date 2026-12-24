@@ -94,7 +94,9 @@ const table = (heads, rows) =>
 const title = (t, p, a = "") =>
   `<div class="between titlebar"><div><h1>${esc(t)}</h1><p>${esc(p)}</p></div><div class="actions">${a}</div></div>`;
 const launch = () =>
-  `<button data-action="run">${icon("play", 15)}New drill</button>`;
+  data.role === "viewer"
+    ? ""
+    : `<button data-action="run">${icon("play", 15)}Plan a drill</button>`;
 function toast(message) {
   $("#toast").textContent = message;
   $("#toast").hidden = false;
@@ -156,7 +158,11 @@ const chip = (v, k = "") =>
 const topology = () =>
   `<section class="panel"><h2>Configured dependencies</h2><p>Each drill tracks the capabilities shown on the right.</p>${data.profiles.map((p) => flow(`<b>${esc(p.dependency)}</b><br><small>${label[p.mode]}</small>`, p.checks.map((c) => chip(c.name)).join(""))).join("")}</section>`;
 function first() {
-  return `<section class="panel chooseApp between"><div><h2>Check an existing application</h2><p>Select Kubernetes resources by name, namespace or label.</p></div><button data-action="resources">${icon("resources")}Choose resources</button></section><div class="split"><section class="preview"><div class="eyebrow">BUILT-IN LAB</div><h2>How long can your service run on its own?</h2><p>Pause a disposable identity issuer and watch what happens to existing sessions and new sign-ins.</p><button data-action="run">${icon("play", 15)}Run your first drill</button>
+  if (data.role === "viewer")
+    return note(
+      "Read-only access. Completed drills will appear here once an operator runs them.",
+    );
+  return `<section class="panel chooseApp between"><div><h2>Check an existing application</h2><p>Select Kubernetes resources by name, namespace or label.</p></div><button data-action="resources">${icon("resources")}Choose resources</button></section><div class="split"><section class="preview"><div class="eyebrow">BUILT-IN LAB</div><h2>How long can your service run on its own?</h2><p>Pause a disposable identity issuer and watch what happens to existing sessions and new sign-ins.</p><button data-action="run">${icon("play", 15)}Plan your first drill</button>
 <svg class="art" viewBox="0 0 320 320" aria-hidden="true"><g fill="none" stroke="#8ad9bd" stroke-width="1">${Array.from({ length: 15 }, (_, i) => `<ellipse rx="${55 + i * 6}" ry="${55 + i * 4}" cx="160" cy="160" transform="rotate(${i * 8} 160 160)" opacity="${0.85 - i * 0.045}"/>`).join("")}</g><g transform="translate(128 128) scale(2.7)" fill="none" stroke="#bafbd5" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="${paths.shield}"/></g><g fill="#bafbd5"><circle cx="160" cy="46" r="5"/><circle cx="81" cy="225" r="4"/><circle cx="220" cy="208" r="4"/></g></svg>
 </section><section class="panel"><h2>Lab settings</h2>${spec([
     ["Isolation window", sec(data.profiles[0].duration)],
@@ -204,9 +210,17 @@ function dashboard(doc, detail) {
       .filter((x) => x.firstFailure != null)
       .sort((a, b) => a.firstFailure - b.firstFailure)[0];
   const good = r.results.filter((x) => x.outcome === "pass").length;
+  const viewer = data.role === "viewer";
   const button = live
-    ? `<button class="danger" data-action="stop">${icon("stop", 14)}Stop drill</button>`
-    : `<button class="sub" data-action="export">${icon("down")}Evidence</button>`;
+    ? viewer
+      ? ""
+      : `<button class="danger" data-action="stop">${icon("stop", 14)}Stop drill</button>`
+    : !doc.verified
+      ? ""
+      : `<button class="sub" data-action="report" title="Download a redacted HTML file">${icon("down")}Shareable report</button>` +
+        (viewer
+          ? ""
+          : `<button class="sub" data-action="internal" title="Includes internal names">Internal report</button><button class="sub" data-action="export">Evidence</button>`);
   const kpi = (i, name, value, hint, cls = "") =>
     `<div><div class="label">${icon(i)}${name}</div><div class="value ${cls}">${esc(value)}</div><small>${esc(hint)}</small></div>`;
   const phase = r.phase.replaceAll("_", " ");
@@ -229,6 +243,12 @@ function dashboard(doc, detail) {
          : "Dependency",
      p.dependency,
    ],
+   ...(r.guide
+     ? [
+         ["Application", r.guide.application],
+         ["Scope", r.guide.namespace],
+       ]
+     : []),
    ["Started", date(r.started)],
    ["Phase", phase],
    ["Sample rounds", r.sampleCount],
@@ -605,19 +625,40 @@ async function refresh() {
       data.cluster || data.namespace || "Local workspace";
     const menu = [
       ["overview", "home", "Overview"],
+      ["guide", "play", "Plan"],
       ["resources", "resources", "Resources"],
       ["dependencies", "net", "Dependencies"],
       ["history", "time", "History"],
       ["fleet", "fleet", "Fleet"],
     ];
+    const viewer = data.role === "viewer";
+    if (viewer) {
+      $("#scope").textContent = "Viewer";
+      if (
+        !["overview", "history"].includes(hash) &&
+        !hash.startsWith("drill/")
+      ) {
+        location.hash = "overview";
+        return;
+      }
+    }
     $("#nav").innerHTML = menu
+      .filter(([key]) => !viewer || ["overview", "history"].includes(key))
       .map(
         ([key, i, name]) =>
           `<a href="#${key}" class="${hash === key || (key === "history" && hash.startsWith("drill/")) ? "on" : ""}">${icon(i)}${name}</a>`,
       )
       .join("");
-    let html;
-    if (hash === "resources") {
+    let html, guideDoc;
+    if (hash === "guide") {
+      $("#content").innerHTML = title(
+        "Plan a drill",
+        "Loading applications and dependencies…",
+      );
+      guideDoc = await api("/api/guide");
+      if (seq !== tick) return;
+      html = guideView(guideDoc);
+    } else if (hash === "resources") {
       $("#content").innerHTML = title(
         "Resources",
         "Loading Kubernetes resource status…",
@@ -638,7 +679,9 @@ async function refresh() {
           "Drill history",
           "Showing the latest " + data.retention + " retained drills.",
           data.runs[0]?.status === "running" ? "" : launch(),
-        ) + history(data.runs, true);
+        ) +
+        history(data.runs, true) +
+        (viewer ? "" : activityTable(await api("/api/activity")));
     else {
       const detail = hash.startsWith("drill/"),
         row = detail
@@ -665,15 +708,16 @@ async function refresh() {
     if (seq !== tick) return;
     $("#content").innerHTML = html;
     if (hash === "resources") mountCatalog();
+    if (hash === "guide") mountGuide(guideDoc);
     $("#footer").innerHTML =
       `<span>AutonomyGuard v${esc(data.version)}</span><span>${data.runs.length} of ${data.retention} drills retained · Local storage</span>`;
   } catch (e) {
     if (!token || !data) $("#loginerror").textContent = e.message;
-    else if (hash === "resources" && seq === tick)
+    else if (["resources", "guide"].includes(hash) && seq === tick)
       $("#content").innerHTML =
         title(
-          "Resources",
-          "The resource list could not be loaded.",
+          hash === "guide" ? "Plan a drill" : "Resources",
+          "The list could not be loaded.",
           '<button data-action="retryCatalog">Try again</button>',
         ) + note(e.message, "fail");
     else toast(e.message);
@@ -681,39 +725,207 @@ async function refresh() {
   if (
     token &&
     seq === tick &&
-    !["#fleet", "#resources"].includes(location.hash)
+    !["#fleet", "#resources", "#guide"].includes(location.hash)
   )
     timer = setTimeout(
       refresh,
       data?.runs[0]?.status === "running" ? 1100 : 30000,
     );
 }
-function showRun() {
-  const dia = $("#dialog");
-  dia.innerHTML = `<div class="between"><h2>New drill</h2><button aria-label="Close" class="plain" data-action="close">${icon("close")}</button></div><button class="plain" data-action="resources">Choose existing resources ${icon("arrow")}</button><label for="profile">Scenario</label><select id="profile">${data.profiles.map((p) => `<option value="${p.id}">${label[p.mode]} · ${esc(p.name)}</option>`).join("")}</select><div id="summary"></div><div class="actions"><button class="sub" data-action="close">Cancel</button><button data-action="start">${icon("play", 15)}Start drill</button></div>`;
-  const change = () => {
-    const p = data.profiles.find((x) => x.id === $("#profile").value);
-    $("#summary").innerHTML =
-      spec([
-        ["Dependency", p.dependency],
-        ["Target", sec(p.target)],
-        [p.mode === "observe" ? "Observation" : "Isolation", sec(p.duration)],
-        ["Checks", p.checks.map((c) => c.name).join(" · ")],
-      ]) +
-      note(
-        p.mode === "lab"
-          ? "Only a disposable loopback provider will be stopped and restarted."
-          : p.mode === "observe"
-            ? "Send read-only GET requests to the configured endpoints. No outage will be started."
-            : p.mode === "relay"
-              ? "All clients using this dedicated relay will receive temporary HTTP 503 responses. The relay restores traffic automatically."
-              : "Arm probes first. Once prompted, isolate the dependency in staging and restore it during recovery. The dashboard only observes.",
-      );
-  };
-  $("#profile").onchange = change;
-  change();
-  dia.showModal();
+function guideView(list) {
+  const opts = list.applications
+    .map((a) =>
+      choice(
+        a.id,
+        a.namespace +
+          " / " +
+          (a.kind === "Scenario" ? "" : a.kind + " / ") +
+          a.name,
+      ),
+    )
+    .join("");
+  return (
+    title(
+      "Plan a drill",
+      "Choose a workload or a built-in exercise. Review the scope before starting.",
+      '<button class="sub" data-action="resources">Browse resources</button>',
+    ) +
+    (list.errors.length
+      ? note("Partial coverage · " + list.errors.join(" · "), "unknown")
+      : "") +
+    `<div class="split guided">
+ <section class="panel"><h2>Application and dependency</h2>
+ <p>Start with the identity lab or choose a workload from your inventory.</p>
+ <label for="gApp">1 &nbsp; Application or exercise</label><select id="gApp">${opts}</select>
+ <label for="gEdge">2 &nbsp; Dependency</label><select id="gEdge"></select>
+ <label for="gAction">3 &nbsp; What to measure</label><select id="gAction"></select>
+ <div id="gInfo" aria-live="polite"></div>
+ <div class="actions"><button id="reviewPlan" ${data.runs[0]?.status === "running" ? "disabled" : ""}>${data.runs[0]?.status === "running" ? "Drill in progress" : "Review plan"}${icon("arrow")}</button></div>
+ </section>
+ <section class="panel"><h2>What we know</h2><div id="gFacts"></div>
+ <h3>How to read the evidence</h3>
+ <p><b>Configured</b> means an operator or built-in scenario defined these checks. <b>Declared</b> comes from the workload specification. <b>Observed</b> comes from recent Istio traffic.</p>
+ <p>Service matches use pod labels. Traffic and declarations alone cannot establish what will fail during an outage.</p>
+ <small>Traffic discovery · ${esc(list.telemetry)} &nbsp; / &nbsp; Inventory · ${esc(list.scope.join(", ") || "disabled")}</small>
+ </section></div>`
+  );
 }
+function mountGuide(list) {
+  const app = $("#gApp"),
+    edge = $("#gEdge"),
+    action = $("#gAction"),
+    review = $("#reviewPlan");
+  const current = () => list.applications.find((a) => a.id === app.value);
+  const dep = () => current().edges.find((e) => e.id === edge.value);
+  app.onchange = () => {
+    const a = current();
+    edge.innerHTML =
+      a.edges.map((e) => choice(e.id, e.kind + " · " + e.name)).join("") ||
+      choice("", "No known dependency");
+    edge.disabled = !a.edges.length;
+    edge.onchange();
+  };
+  edge.onchange = () => {
+    const a = current(),
+      e = dep(),
+      modes = [];
+    for (const id of e?.profiles || []) {
+      const p = data.profiles.find((p) => p.id === id);
+      if (p)
+        modes.push(choice("profile:" + id, label[p.mode] + " · " + p.name));
+    }
+    if (a.kind !== "Scenario") {
+      modes.push(choice("status", "Observe workload status · 60s"));
+      for (const s of a.services.filter((s) => s.http))
+        for (const path of list.paths)
+          modes.push(
+            choice(
+              "get:" + s.id + ":" + path,
+              "Observe GET " + s.name + path + " · 60s",
+            ),
+          );
+    }
+    action.innerHTML = modes.join("");
+    $("#gFacts").innerHTML = spec([
+      ["Scope", a.namespace],
+      ["Type", a.kind],
+      ["Dependency", e?.name || "Undetected"],
+      ["Evidence", e?.evidence.join(" · ") || "None"],
+      ...(e?.requests != null ? [["Recent requests", e.requests]] : []),
+      ...(a.kind === "Scenario"
+        ? []
+        : [
+            [
+              "Matching Services",
+              a.services.map((s) => s.name).join(", ") || "None",
+            ],
+            ["Status signal", a.detail],
+          ]),
+    ]);
+    action.onchange();
+  };
+  action.onchange = () => {
+    const p = data.profiles.find((p) => "profile:" + p.id === action.value);
+    $("#gInfo").innerHTML = p
+      ? note(
+          p.checks.length +
+            " checks · " +
+            sec(p.duration) +
+            " window · " +
+            sec(p.target) +
+            " target. " +
+            (p.mode === "lab"
+              ? "Only local lab services are affected."
+              : p.mode === "observe"
+                ? "No outage will be started."
+                : "Review the impact and recovery steps before starting."),
+        )
+      : note(
+          "Observation only. This measures the application while the dependency remains available. To measure continuity during an outage, ask the operator to link a staging profile in Helm values.",
+        );
+  };
+  app.onchange();
+  review.onclick = async () => {
+    review.disabled = true;
+    const seq = tick;
+    try {
+      const plan = await api("/api/guide/plan", {
+        app: app.value,
+        edge: edge.value,
+        action: action.value,
+      });
+      if (seq !== tick || !token) return;
+      const d = $("#dialog"),
+        p = plan.profile;
+      d.innerHTML = `<div class="between"><h2>Review plan</h2><button class="plain" aria-label="Close" data-action="close">${icon("close")}</button></div>
+    ${spec([["Application", plan.context.namespace + " / " + plan.context.application], ["Dependency", plan.context.dependency || "None"], ["Experiment", p.name], ["Window / target", sec(p.duration) + " / " + sec(p.target)], ["Checks", p.checks.map((c) => c.name + (c.critical ? "" : " (optional)")).join(" · ")], ...(plan.targets.length ? [["GET targets", plan.targets.join(" · ")]] : []), ...(plan.witness ? [["Witness", plan.witness]] : []), ...(plan.relayOrigin ? [["Relay origin", plan.relayOrigin]] : [])])}
+    ${note(plan.impact, plan.requiresConsent ? "unknown" : "")}
+    ${plan.requiresConsent ? '<label class="gConsent"><input id="gConfirm" type="checkbox">I have approval for this scope and a recovery plan.</label>' : ""}
+    <p class="err" role="alert" id="gError"></p>
+    <div class="actions"><button class="sub" data-action="close">Cancel</button><button id="gStart">${p.mode === "observe" ? "Start observation" : "Start drill"}</button></div>`;
+      const consent = $("#gConfirm"),
+        start = $("#gStart");
+      if (consent) {
+        start.disabled = true;
+        consent.onchange = () => (start.disabled = !consent.checked);
+      }
+      start.onclick = async () => {
+        start.disabled = true;
+        if (consent) consent.disabled = true;
+        try {
+          const res = await api("/api/guide/start", {
+            ticket: plan.ticket,
+            consent: consent?.checked || false,
+          });
+          if (token && tick === seq) {
+            d.close();
+            location.hash = "drill/" + res.id;
+          }
+        } catch (err) {
+          $("#gError").textContent =
+            err.message + " Close and review the plan again.";
+        }
+      };
+      d.showModal();
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      review.disabled = false;
+    }
+  };
+}
+async function downloadReport(internal) {
+  const id = selected;
+  const res = await fetch(
+    "/api/runs/" + id + (internal ? "/internal-report" : "/report"),
+    { headers: { Authorization: "Bearer " + token } },
+  );
+  if (res.status === 401) logout();
+  if (!res.ok) throw Error((await res.json()).error || "Report unavailable");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(await res.blob());
+  a.download = internal
+    ? "autonomyguard-internal-" + id + ".html"
+    : "autonomyguard-summary.html";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+}
+function activityTable(rows) {
+  return (
+    '<details class="panel"><summary><h2>Recent activity</h2></summary><p>Latest 100 recorded actions by access role.</p>' +
+    table(
+      ["Time", "Role", "Action", "Drill"],
+      rows
+        .map(
+          (r) =>
+            `<tr><td>${esc(date(r.at))}</td><td>${esc(r.role)}</td><td>${esc(r.action)}</td><td>${esc(r.run)}</td></tr>`,
+        )
+        .join(""),
+    ) +
+    "</details>"
+  );
+}
+
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-action],[data-open]");
   if (!b) return;
@@ -783,18 +995,15 @@ document.addEventListener("click", async (e) => {
         location.hash = "history";
         break;
       case "run":
-        showRun();
+        location.hash = "guide";
         break;
       case "close":
         $("#dialog").close();
         break;
-      case "start": {
-        b.disabled = true;
-        const res = await api("/api/runs", { profile: $("#profile").value });
-        $("#dialog").close();
-        location.hash = "drill/" + res.id;
+      case "internal":
+      case "report":
+        await downloadReport(b.dataset.action === "internal");
         break;
-      }
       case "stop":
         if (
           confirm("Stop sampling? Restore any staging isolation separately.")
@@ -826,6 +1035,7 @@ document.addEventListener("click", async (e) => {
   }
 });
 window.addEventListener("hashchange", () => {
+  $("#dialog").close();
   window.scrollTo(0, 0);
   refresh();
 });

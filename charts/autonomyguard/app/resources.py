@@ -210,9 +210,20 @@ class Catalog:
                         labels=dict(list(labels.items())[:64]) if include_refs else {},
                     )
                     if kind == "Service":
+                        if include_refs:
+                            record["selector"] = (
+                                item.get("spec", {}).get("selector") or {}
+                            )
                         record["http"] = http_port(item) if self.paths else None
                         record["countable"] = detail == "Endpoint data unavailable"
                     if include_refs and kind in WORKLOADS:
+                        spec = item.get("spec", {})
+                        if kind == "CronJob":
+                            spec = spec.get("jobTemplate", {}).get("spec", {})
+                        record["podLabels"] = (
+                            spec.get("template", {}).get("metadata", {}).get("labels")
+                            or {}
+                        )
                         record["targets"] = inventory.targets({**item, "kind": kind})[
                             :100
                         ]
@@ -278,10 +289,12 @@ class Catalog:
             items=rows,
         )
 
-    def scan(self, force=False):
+    def scan(self, force=False, *, revalidate=False):
         with self.lock:
-            if not self.cached or time.monotonic() - self.cache_time > (
-                3 if force else 30
+            if (
+                revalidate
+                or not self.cached
+                or time.monotonic() - self.cache_time > (3 if force else 30)
             ):
                 self.cached = self.collect()
                 self.cache_time = time.monotonic()

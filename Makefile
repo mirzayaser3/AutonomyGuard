@@ -1,5 +1,5 @@
 CHART := charts/autonomyguard
-VERSION := 0.7.0
+VERSION := 1.0.0
 .PHONY: run test lint package
 run:
 	python3 -B $(CHART)/app/server.py
@@ -15,6 +15,8 @@ lint:
 	helm template guard $(CHART) -n ag-lab-demo -f examples/observe.yaml -f examples/relay-demo.yaml -f examples/discovery.yaml >/dev/null
 	helm template guard $(CHART) -n autonomyguard -f examples/resources.yaml >/dev/null
 	helm template guard $(CHART) -n autonomyguard --set inventory.allNamespaces=true >/dev/null
+	helm template guard $(CHART) -n ag-lab-pilot -f examples/pilot.yaml >/dev/null
+	helm template guard $(CHART) -n autonomyguard -f examples/guided.yaml >/dev/null
 	node --check $(CHART)/app/ui.js
 	python3 -B -c 'import ast,pathlib; [ast.parse(p.read_text(),str(p)) for d in ("scripts","tests","$(CHART)/app") for p in pathlib.Path(d).glob("*.py")]'
 	bash -n scripts/quickstart.sh

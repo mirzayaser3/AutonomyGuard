@@ -1,0 +1,38 @@
+name: Request a guided pilot
+description: Discuss a Kubernetes staging assessment using only public, high-level information
+title: "Guided staging pilot request"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Do not include your company name, personal contact details, infrastructure identifiers, endpoints, logs, screenshots, tokens, kubeconfig files or customer data. A maintainer can reply here to agree on a private channel. This request does not authorize cluster access.
+  - type: dropdown
+    id: interest
+    attributes:
+      label: What do you want to explore?
+      options:
+        - Identity or session continuity
+        - Cached and uncached application paths
+        - Another HTTP dependency
+        - Read-only availability assessment
+        - Walkthrough with the disposable lab
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Which environment is available?
+      options:
+        - Dedicated test cluster
+        - Staging namespace
+        - Local demo only
+        - Still evaluating
+    validations:
+      required: true
+  - type: checkboxes
+    id: public
+    attributes:
+      label: Public information
+      options:
+        - label: I have included only information I can share publicly.
+          required: true

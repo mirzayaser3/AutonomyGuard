@@ -1,8 +1,20 @@
-# AutonomyGuard 0.7.0
+# AutonomyGuard 1.0.0
 
-Check the Kubernetes resources behind an application, then measure how long selected operations keep working during a controlled dependency outage. Start with **Resources** for live Kubernetes status. Use an HTTP check or an outage profile when you want to measure application behavior.
+**How long can your application keep serving users when a dependency goes offline?**
 
-**Preview for development and staging.** Each installation runs inside your cluster. The dashboard, CLI and application source ship together. No account, external database, application changes or service mesh is required for resource status checks. Runtime validation on a live cluster is still pending.
+Choose a Kubernetes workload, review the dependency and measure the business operations that matter. AutonomyGuard records the last healthy sample, first observed failure and recovery. You can compare the same exercise after a fix.
+
+[Request a guided pilot](https://github.com/mirzayaser3/AutonomyGuard/issues/new?template=pilot.yml) · [Pilot guide](https://github.com/mirzayaser3/AutonomyGuard/blob/main/docs/PILOT.md) · [Sample report](https://github.com/mirzayaser3/AutonomyGuard/blob/main/docs/sample-report.png) · [Helm chart](https://raw.githubusercontent.com/mirzayaser3/AutonomyGuard/main/dist/autonomyguard-1.0.0.tgz)
+
+**For guided development and staging pilots.** The dashboard and probes run inside your environment. No SaaS account, external database, application changes or service mesh is required for resource status checks. Live Kubernetes validation of this version is pending. The pilot request form is public. Do not post private information.
+
+## Try it locally in under a minute
+
+From a source checkout with Python 3.11 or later run `python3 scripts/demo.py`. Open the printed local address and use the temporary token privately. Choose **Identity outage → Review plan → Start drill**. Export **Shareable report** before pressing Ctrl+C. This demonstration needs no Kubernetes access.
+
+In the 18-second sample below, a new sign-in failed immediately. Existing sessions first failed at 9 seconds. The public endpoint remained available and the local dependency recovered. These readings come from the disposable lab.
+
+![Continuity assessment from a disposable identity lab](https://raw.githubusercontent.com/mirzayaser3/AutonomyGuard/main/docs/sample-report.png)
 
 ## Try it in an existing namespace
 
@@ -14,7 +26,7 @@ APP_NS=shop
 
 helm install guard autonomyguard \
   --repo https://raw.githubusercontent.com/mirzayaser3/AutonomyGuard/main/dist \
-  --version 0.7.0 --kube-context "$CTX" \
+  --version 1.0.0 --kube-context "$CTX" \
   -n autonomyguard --create-namespace \
   --set-string inventory.namespace="$APP_NS" \
   --set persistence.enabled=false --wait --timeout 5m --atomic
@@ -27,6 +39,16 @@ kubectl --context "$CTX" -n autonomyguard port-forward --address 127.0.0.1 svc/g
 Open [Resources](http://127.0.0.1:8080/#resources), paste the token privately and keep the tunnel open. This quickstart uses temporary storage. Replacing the pod discards the history, installation identity and generated secrets. For persistence, omit `--set persistence.enabled=false` on a fresh install and provide a writable default StorageClass or configure an existing claim. If using `existingSecret`, retrieve the token from that Secret through your normal secret-management process.
 
 For a new install from a checkout you can also run `bash scripts/quickstart.sh kind-my-lab shop payments`. It installs the versioned public chart and opens the local tunnel. The first argument sets the Kubernetes context and remaining arguments name existing namespaces. Set `AG_LOCAL_PORT=18080` for a different local port. An existing release should use the upgrade steps below.
+
+## Plan a guided exercise
+
+Open **Plan**. Choose a built-in exercise, a configured profile, or a Deployment, StatefulSet, DaemonSet, ReplicaSet, Job or CronJob in scope. Service matches use non-empty selectors against pod template labels. Declared references, recent observed traffic for unambiguous workload names and operator configuration are shown separately. Partial inventory and unavailable mappings are flagged.
+
+- **Observe** reads controller status or sends GETs over approved service paths. A newly discovered dependency is never disrupted automatically.
+- **Lab** interrupts a disposable provider. For the Kubernetes relay demo follow the [pilot guide](https://github.com/mirzayaser3/AutonomyGuard/blob/main/docs/PILOT.md). All requests to the dedicated route can be affected.
+- **Staging** requires an explicit witness and customer-controlled interruption and restoration. Adapt `examples/guided.yaml` to link an approved profile to a workload. A guide binding is an operator assertion about that dependency. Check the URL list, routing, impact and rollback before confirming.
+
+Plan reviews are single use, expire after five minutes and validate the application again at launch. Relay and staging plans require a positive confirmation. A bound profile cannot be started directly with `run` or `POST /api/runs`. Unbound profiles retain direct operator API and CLI access for automation. The CNI fixture uses its separate CLI procedure.
 
 ## Run your first assessment
 
@@ -110,7 +132,7 @@ To remove the temporary release, stop the port forward and run `helm uninstall g
 | 0.6 · Fleet assessment | Collect recent results from 2–32 installations and open the JSON locally in the Fleet tab. |
 | 0.7 · Resource picker | Select existing resources by namespace, kind and labels. Compare native signals or allowlisted HTTP GETs. |
 
-The version labels above describe features bundled in this release. The published chart version is 0.7.0.
+The 1.0 release adds guided selection, review, role-specific tokens, activity history and exportable HTML reports. The published chart version is 1.0.0.
 
 ## Operator CLI and example configurations
 
@@ -121,9 +143,9 @@ ROOT=https://raw.githubusercontent.com/mirzayaser3/AutonomyGuard/main/dist
 mkdir -p scripts examples
 curl -fsSLo SHA256SUMS "$ROOT/SHA256SUMS"
 curl -fsSLo scripts/guard.py "$ROOT/scripts/guard.py"
-curl -fsSLo autonomyguard-0.7.0.tgz "$ROOT/autonomyguard-0.7.0.tgz"
+curl -fsSLo autonomyguard-1.0.0.tgz "$ROOT/autonomyguard-1.0.0.tgz"
 curl -fsSLo scripts/quickstart.sh "$ROOT/scripts/quickstart.sh"
-for name in observe discovery relay-demo external staging kind resources; do
+for name in observe discovery relay-demo external staging kind resources guided pilot; do
   curl -fsSLo "examples/$name.yaml" "$ROOT/examples/$name.yaml"
 done
 shasum -a 256 -c SHA256SUMS
@@ -150,7 +172,7 @@ Use `assess --all --preview` to see every visible target, then `assess --all --b
 
 Adapt `examples/observe.yaml` to an existing test application. Each profile may define up to eight safe HTTP(S) GETs to explicit Service DNS names of the form `service.namespace.svc.cluster.local`. Set `status` to the expected 2xx code, `contains` to a distinct marker within the first 64 KiB, `maxLatencyMs` to an optional time budget and `critical: false` for supplementary checks. Use synthetic data. URLs and markers go into a ConfigMap and Helm release, so keep credentials out of them. Redirects, query strings and user-controlled destinations are unsupported. The Python image must trust the TLS issuer.
 
-For example, after editing the file, install a separate release with `helm install observe autonomyguard/autonomyguard --version 0.7.0 --kube-context "$CTX" -n ag-lab-observe --create-namespace -f examples/observe.yaml --wait`. The Service and Deployment for this release are `observe-ag`. Choose **Observation** in New drill.
+For example, after editing the file, install a separate release with `helm install observe autonomyguard/autonomyguard --version 1.0.0 --kube-context "$CTX" -n ag-lab-observe --create-namespace -f examples/observe.yaml --wait`. The Service and Deployment for this release are `observe-ag`. Select the configured observation in **Plan**.
 
 Observation measures availability and latency without introducing faults. In `mode: staging`, provide an uncached witness that reports a distinct error only when its upstream is unavailable. See `examples/staging.yaml`. Wait for `await_isolation` before interrupting the approved staging dependency yourself. Restore it at `await_recovery` or immediately after cancellation, interruption or any error. A failed baseline or unreachable witness produces an inconclusive result.
 
@@ -165,7 +187,7 @@ An empty list can indicate missing instrumentation or idle services. TCP-only tr
 Install `examples/relay-demo.yaml` in a **dedicated disposable** namespace. The demo uses an unprivileged NGINX image, a nine-second cache and a local HTTP origin. It needs no external API. Replace the namespace in the token and port-forward commands with `ag-lab-demo`.
 
 ```sh
-helm install guard autonomyguard/autonomyguard --version 0.7.0 \
+helm install guard autonomyguard/autonomyguard --version 1.0.0 \
   --kube-context "$CTX" -n ag-lab-demo --create-namespace \
   -f examples/relay-demo.yaml --wait --timeout 5m
 ```
@@ -203,7 +225,21 @@ First failure is a sample time. The transition lies between the last healthy and
 
 Targets must fit the duration, with 2–6000 intervals. For longer manual drills, allow up to seven days and choose an interval longer than the expected latency. Each run stores timings, observations, comparisons and rule-based recommendations with an HMAC-SHA256 integrity check. Recommendations may identify immediate dependency exposure, delayed failures, lease expiry, certificate renewal risk or regressions. Confirm their cause before acting.
 
-The dashboard and operator CLI share one bearer token. Use it through a private local tunnel. For the default release in this guide, while the port forward is active, use the following commands when you are ready.
+### Access and reports
+
+| Role | Token file | Permissions |
+| --- | --- | --- |
+| Operator | `access-token` | Start and stop drills, inspect inventory, view activity and export evidence and reports |
+| Viewer | `viewer-token` | See overview, internal names, run details and samples, download a redacted report. Only issue to trusted readers. |
+| Monitoring | `metrics-token` | Read `/metrics` only |
+
+Generated tokens live under `/data`. With `existingSecret`, provide distinct `access-token` and `evidence.key`, plus optional `viewer-token` and `metrics-token`. Missing optional keys disable those roles. All values must be independent random 32–256 byte printable ASCII strings without spaces. Restrict pod exec and storage access. They can expose every credential. Restart after rotation. Never hand a dashboard credential or signing key to a prospect.
+
+**Shareable report** produces a self-contained HTML summary without site, workload, endpoint, drill ID, custom check names, timestamps or raw errors. Built-in lab labels are retained. The results and timings may still be sensitive. Review before sharing. Print to PDF in a browser if desired. **Internal report** includes identifiers. **Evidence** contains the original JSON. The service verifies the HMAC before exporting these files. HTML itself is unsigned.
+
+Under History, operators can inspect the newest 100 recorded actions. The local journal retains up to 1,000 start, stop request and export events separately from drill retention. Each entry identifies the access role only. The log does not capture every read and is not tamper-proof.
+
+Use the dashboard and CLI through a private local tunnel. For the default release in this guide, while the port forward is active, use the following commands when you are ready.
 
 ```sh
 (
@@ -211,6 +247,10 @@ The dashboard and operator CLI share one bearer token. Use it through a private 
   python3 scripts/guard.py status
   python3 scripts/guard.py run lab-identity --gate observe --out first-report.json
   python3 scripts/guard.py snapshot
+  python3 scripts/guard.py guide
+  python3 scripts/guard.py activity
+  DRILL_ID="$(python3 -c 'import json; print(json.load(open("first-report.json"))["report"]["id"])')"
+  python3 scripts/guard.py report "$DRILL_ID" --out summary.html
 )
 ```
 
@@ -228,16 +268,16 @@ Before upgrading from 0.1.0 or 0.6.0, finish any drills, export evidence, make a
 umask 077
 helm get values guard --kube-context "$CTX" -n autonomyguard -o yaml > previous.private.yaml
 # Review the file, using an empty YAML mapping {} if it contains only null.
-helm upgrade guard autonomyguard/autonomyguard --version 0.7.0 \
+helm upgrade guard autonomyguard/autonomyguard --version 1.0.0 \
   --kube-context "$CTX" -n autonomyguard -f previous.private.yaml \
   --set-string clusterName=my-lab --wait --timeout 5m --atomic
 ```
 
-The database schema is unchanged. Existing signed history remains accessible with the same keys. Fleet collection requires a run under the current installation identity. The default single replica uses a retained 1 GiB PVC and keeps 50 runs. For storage reuse after an uninstall set `persistence.existingClaim` to the retained claim. Rotate a pre-existing Secret with separate printable 32–256 byte `access-token` and `evidence.key` values, restart the pod and retain old signing keys for older files.
+Back up the volume and keys before upgrading. Startup adds the activity table if absent. Existing signed history remains accessible with the same keys. Fleet collection requires a run under the current installation identity. The default single replica uses a retained 1 GiB PVC and keeps 50 runs. For storage reuse after an uninstall set `persistence.existingClaim` to the retained claim. Rotate a pre-existing Secret with separate printable 32–256 byte `access-token` and `evidence.key` values, restart the pod and retain old signing keys for older files.
 
-The dashboard uses a ClusterIP on port 8080 and plain HTTP. Restrict internal access. Do not expose it directly on the internet. This preview uses a single operator token, SQLite and one writer. It has no built-in SSO, per-user permissions or high availability. Use dedicated staging infrastructure. The default images use tags. Set `image.digest` and an approved `relay.demoImage` digest for reproducible environments.
+The dashboard uses a ClusterIP on port 8080 and plain HTTP. Restrict internal access. Do not expose it directly on the internet. This version uses shared bearer tokens by role, SQLite and one writer. It has no built-in SSO, per-user permissions or high availability. Use dedicated staging infrastructure. The default images use tags. Set `image.digest` and an approved `relay.demoImage` digest for reproducible environments.
 
-Authenticated GET routes include `/api/overview`, `/api/inventory`, `/api/resources`, `/api/resources/refresh`, `/api/runtime`, `/api/snapshot`, `/api/runs/{id}`, `/api/runs/{id}/evidence` and `/metrics`. Use JSON POST `/api/runs` with `{"profile":"lab-identity"}` to start and `/api/runs/{id}/stop` with `{}` to stop. The picker sends JSON POST `/api/assess` with `ids` from the catalog, `duration` in seconds and optional `httpPath`. Health routes `/readyz` and `/healthz` are unauthenticated. The metrics token also grants operator access.
+Authenticated GET routes include `/api/overview`, `/api/inventory`, `/api/resources`, `/api/resources/refresh`, `/api/runtime`, `/api/snapshot`, `/api/runs/{id}`, `/api/runs/{id}/evidence` and `/metrics`. Use JSON POST `/api/runs` with `{"profile":"lab-identity"}` to start and `/api/runs/{id}/stop` with `{}` to stop. The picker sends JSON POST `/api/assess` with `ids` from the catalog, `duration` in seconds and optional `httpPath`. Health routes `/readyz` and `/healthz` are unauthenticated. Operators can inspect `/api/guide` and `/api/activity`. Send JSON `{"app":"id","edge":"id","action":"status"}` to `POST /api/guide/plan` with the IDs from the guide. Use an empty edge only when the workload has none. Supported actions include `profile:<id>` and `get:<service id>:<approved path>`. Review the response before sending `ticket` and boolean `consent` to `POST /api/guide/start`. HTML downloads use `/api/runs/{id}/report` and `/api/runs/{id}/internal-report`.
 
 ## Source bundle
 

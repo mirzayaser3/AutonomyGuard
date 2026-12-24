@@ -53,7 +53,7 @@ def api(port, path, body=None, variable="AG_TOKEN"):
         with urllib.request.build_opener(
             urllib.request.ProxyHandler({}), NoRedirect()
         ).open(req, timeout=40) as r:
-            return json.load(r)
+            return r.read() if path.endswith("/report") else json.load(r)
     except urllib.error.HTTPError as ex:
         try:
             reason = json.loads(ex.read(1024)).get("error", "Request failed")
@@ -436,6 +436,11 @@ def main():
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status")
     sub.add_parser("inventory")
+    sub.add_parser("guide")
+    sub.add_parser("activity")
+    report = sub.add_parser("report", help="Save a redacted HTML summary")
+    report.add_argument("id")
+    report.add_argument("--out", type=Path, required=True)
     for command in ("resources", "assess"):
         pick = sub.add_parser(command)
         for option in ("namespace", "name", "kind", "label"):
@@ -534,7 +539,15 @@ def main():
         ok = verify(json.loads(args.report.read_bytes()), args.key.read_bytes())
         print("Verified" if ok else "Invalid evidence")
         return 0 if ok else 1
-    if args.cmd in ("status", "inventory", "runtime", "snapshot"):
+    if args.cmd == "report":
+        if not re.fullmatch("[0-9a-f]{16}", args.id):
+            raise ValueError("invalid ID")
+        body = api(args.port, "runs/" + args.id + "/report")
+        with args.out.open("xb") as f:
+            f.write(body)
+        print("Saved", args.out)
+        return 0
+    if args.cmd in ("status", "inventory", "runtime", "snapshot", "guide", "activity"):
         print(
             json.dumps(
                 api(args.port, "overview" if args.cmd == "status" else args.cmd),

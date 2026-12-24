@@ -23,7 +23,7 @@ scope="$(IFS=,; echo "$*")"
 echo "Context $context · Release guard in $ns · Read-only inventory in $scope"
 helm install guard autonomyguard \
   --repo https://raw.githubusercontent.com/mirzayaser3/AutonomyGuard/main/dist \
-  --version 0.7.0 --kube-context "$context" \
+  --version 1.0.0 --kube-context "$context" \
   --namespace "$ns" --create-namespace --wait --timeout 5m --atomic \
   --set persistence.enabled=false --set "inventory.namespaces={$scope}"
 echo "Open http://127.0.0.1:$port/#resources and use the token from this command in a second terminal with the same KUBECONFIG."

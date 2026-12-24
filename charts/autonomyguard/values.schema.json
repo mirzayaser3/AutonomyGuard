@@ -2,6 +2,52 @@
   "$schema": "https://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {
+    "guides": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "profile",
+          "namespace",
+          "kind",
+          "workload",
+          "dependencyKind",
+          "dependency"
+        ],
+        "properties": {
+          "profile": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "namespace": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"
+          },
+          "kind": {
+            "enum": [
+              "Deployment",
+              "StatefulSet",
+              "ReplicaSet",
+              "DaemonSet",
+              "Job",
+              "CronJob"
+            ]
+          },
+          "workload": {
+            "type": "string",
+            "maxLength": 253,
+            "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"
+          },
+          "dependencyKind": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9 -]{0,62}$"
+          },
+          "dependency": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_./ -]{0,252}$"
+          }
+        }
+      }
+    },
     "image": {
       "type": "object",
       "properties": {

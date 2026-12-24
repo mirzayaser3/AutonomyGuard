@@ -1,11 +1,14 @@
-AutonomyGuard {{ .Chart.AppVersion }} preview uses a local port forward.
+AutonomyGuard {{ .Chart.AppVersion }} uses a local port forward.
 Use the same kubeconfig and context as this Helm release.
 Run in separate terminals. Keep the token private.
 
   kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "ag.name" . }} -- cat {{ if .Values.existingSecret }}/keys{{ else }}/data{{ end }}/access-token; echo
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "ag.name" . }} 8080:8080
 
-Open http://127.0.0.1:8080/#resources and paste the token.
+Open http://127.0.0.1:8080/#guide and paste the token.
+Select an application or try Identity outage. Review the plan before starting.
+After the drill, download Shareable report. Only share it after review.
+Viewer and metrics access use separate viewer-token and metrics-token files when configured.
 {{ if .Values.inventory.enabled }}Resources in scope: {{ include "ag.scopes" . | fromJsonArray | join ", " }}
 Filter by application label, select resources and choose Review checks.
 {{ if .Values.inventory.allNamespaces }}This release can list workload data in all namespaces. Restrict dashboard access.{{ end }}

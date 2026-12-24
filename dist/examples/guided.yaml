@@ -1,0 +1,35 @@
+# Sample profile only. Replace with dedicated, safe staging GET endpoints.
+inventory:
+  namespace: ag-staging
+profiles:
+  - id: orders-identity
+    name: Orders with identity offline
+    dependency: Staging identity issuer
+    interval: 3
+    duration: 120
+    target: 60
+    timeout: 2
+    grace: 180
+    witness:
+      name: Direct issuer check from the orders app
+      url: http://orders.ag-staging.svc.cluster.local:8080/probes/issuer
+      status: 200
+      failureStatus: 503
+    checks:
+      - name: Existing session
+        url: http://orders.ag-staging.svc.cluster.local:8080/probes/session
+        contains: valid-session
+      - name: New login
+        url: http://orders.ag-staging.svc.cluster.local:8080/probes/new-login
+        critical: false
+      - name: Local readiness
+        url: http://orders.ag-staging.svc.cluster.local:8080/healthz
+
+# This profile can only start through a reviewed plan for this workload.
+guides:
+  - profile: orders-identity
+    namespace: ag-staging
+    kind: Deployment
+    workload: orders
+    dependencyKind: Host
+    dependency: issuer.ag-staging.svc.cluster.local

@@ -1,0 +1,16 @@
+# Disposable onboarding demo. Install as release guard in namespace ag-lab-pilot.
+# No faults start automatically. Do not route other clients through the demo relay.
+persistence:
+  enabled: false
+relay:
+  enabled: true
+  demo: true
+  durationSeconds: 18
+  targetSeconds: 18
+guides:
+  - profile: relay-outage
+    namespace: ag-lab-pilot
+    kind: Deployment
+    workload: guard-ag-demo
+    dependencyKind: Host
+    dependency: guard-ag-relay.ag-lab-pilot.svc.cluster.local

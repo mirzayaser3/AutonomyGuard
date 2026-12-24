@@ -16,7 +16,8 @@ persistence:
   # Helm will leave this chart-created volume claim behind on uninstall.
   retain: true
 # Optional pre-existing Secret with two different, random 32+ character printable ASCII values.
-# Keys: access-token and evidence.key. Otherwise created on the data volume at first start.
+# Required keys are access-token and evidence.key. Optional viewer-token and metrics-token
+# must also be distinct. Without an existing Secret all four are generated in the data directory.
 existingSecret: ""
 inventory:
   enabled: true
@@ -40,6 +41,8 @@ fixture:
 retention: 50
 # Each profile is a set of operator-approved GET probes. See examples/staging.yaml.
 profiles: []
+# Link approved profiles to specific workloads in the inventory. See examples/guided.yaml.
+guides: []
 nodeSelector: {}
 tolerations: []
 podAnnotations: {}

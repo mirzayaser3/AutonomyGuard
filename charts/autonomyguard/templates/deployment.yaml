@@ -58,6 +58,7 @@ spec:
             - {name: AG_LOCAL_ORIGIN, value: {{ $origin | quote }}}
             {{- end }}
             {{- end }}
+            - {name: AG_GUIDES, value: {{ .Values.guides | toJson | quote }}}
             - {name: AG_DATA, value: "/data"}
             - {name: AG_PROFILES, value: "/opt/ag/profiles.json"}
             - {name: AG_KEEP, value: {{ .Values.retention | quote }}}

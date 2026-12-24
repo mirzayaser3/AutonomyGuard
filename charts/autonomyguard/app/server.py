@@ -15,18 +15,22 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import engine
+import guide
 import insights
+import reporting
 import resources
 from relay import Relay
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "0.7.0"
+VERSION = "1.0.0"
 
 
 def load_secret(folder, name):
     path = folder / name
     if not path.exists() and not os.getenv("AG_SECRET_DIR"):
-        with path.open("x") as f:
+        with os.fdopen(
+            os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w"
+        ) as f:
             f.write(secrets.token_hex(32))
     value = path.read_bytes().strip()
     if not 32 <= len(value) <= 256 or any(n < 33 or n > 126 for n in value):
@@ -34,6 +38,22 @@ def load_secret(folder, name):
             f"{name} must contain 32–256 printable ASCII characters without spaces"
         )
     return value
+
+
+def guided_scope(run):
+    context = run.get("guide")
+    if context and context["kind"] != "Scenario":
+        return tuple(
+            context.get(k)
+            for k in (
+                "kind",
+                "namespace",
+                "application",
+                "dependencyKind",
+                "dependency",
+            )
+        )
+    return None
 
 
 def compare(current, previous):
@@ -71,6 +91,13 @@ class Journal:
         self.key = load_secret(keys, "evidence.key")
         if self.token == self.key:
             raise ValueError("use independent keys")
+        self.roles = {"operator": self.token}
+        for role in ("viewer", "metrics"):
+            path = keys / (role + "-token")
+            if path.exists() or not os.getenv("AG_SECRET_DIR"):
+                self.roles[role] = load_secret(keys, path.name)
+        if len(set(self.roles.values()) | {self.key}) != len(self.roles) + 1:
+            raise ValueError("Access tokens and signing key must be distinct")
         self.profiles = {p["id"]: p for p in profiles}
         self.catalog = resources.Catalog(scope, os.getenv("AG_CATALOG", ""))
         self.scope = ",".join(self.catalog.scopes) or None
@@ -89,11 +116,13 @@ class Journal:
             raise ValueError("relay profile and configuration must agree")
         if relay:
             self.profiles["relay-outage"]["origin"] = relay.url.geturl()
+        self.planner = guide.Planner(self, json.loads(os.getenv("AG_GUIDES", "[]")))
         self.lock = threading.RLock()
         self.db = sqlite3.connect(home / "journal.sqlite", check_same_thread=False)
         self.db.executescript("""
         PRAGMA journal_mode=WAL;
         PRAGMA foreign_keys=ON;
+        CREATE TABLE IF NOT EXISTS activity(at TEXT,role TEXT,action TEXT,run TEXT);
         CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, summary TEXT NOT NULL, mac TEXT);
         CREATE TABLE IF NOT EXISTS samples(id TEXT REFERENCES runs(id) ON DELETE CASCADE, point TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS byrun ON samples(id);
@@ -116,6 +145,25 @@ class Journal:
                 results=engine.summarize(r["profile"], points),
             )
             self.save(r, len(points), interrupted=True)
+
+    def audit(self, role, action, rid):
+        with self.lock, self.db:
+            self.db.execute(
+                "INSERT INTO activity VALUES (?,?,?,?)",
+                (engine.now(), role, action, rid),
+            )
+            self.db.execute(
+                "DELETE FROM activity WHERE rowid <= (SELECT max(rowid) FROM activity)-1000"
+            )
+
+    def events(self):
+        with self.lock:
+            return [
+                dict(at=at, role=role, action=action, run=rid)
+                for at, role, action, rid in self.db.execute(
+                    "SELECT * FROM activity ORDER BY rowid DESC LIMIT 100"
+                )
+            ]
 
     def scan(self):
         return self.catalog.declared()
@@ -165,6 +213,7 @@ class Journal:
                         if x["id"] != r["id"]
                         and x["profile"]["signature"] == r["profile"]["signature"]
                         and x["scope"] == r["scope"]
+                        and guided_scope(x) == guided_scope(r)
                         and x.get("installation", self.installation)
                         == self.installation
                         and x.get("cluster", self.cluster) == self.cluster
@@ -202,7 +251,7 @@ class Journal:
                 )
                 self.active = None
 
-    def start(self, pid, plan=None):
+    def start(self, pid, plan=None, context=None):
         with self.lock:
             if self.active or self.stopping:
                 raise RuntimeError("A drill is already running or shutting down.")
@@ -227,6 +276,9 @@ class Journal:
                 scope=self.scope,
                 latest=None,
             )
+            if context:
+                r["guide"] = context
+            self.audit("operator", "started", rid)
             self.save(r, 0)
             self.active = (rid, event)
             written = 0
@@ -248,6 +300,7 @@ class Journal:
         with self.lock:
             if self.active and self.active[0] == rid:
                 self.active[1].set()
+                self.audit("operator", "stop requested", rid)
                 if self.relay:
                     self.relay.restore()
             else:
@@ -448,18 +501,44 @@ class Handler(BaseHTTPRequestHandler):
                             "/style.css": "text/css",
                         }[path],
                     )
-            if not hmac.compare_digest(
-                self.headers.get("Authorization", "").encode(), b"Bearer " + app.token
-            ):
+            supplied = self.headers.get("Authorization", "").encode()
+            role = next(
+                (
+                    k
+                    for k, v in app.roles.items()
+                    if hmac.compare_digest(supplied, b"Bearer " + v)
+                ),
+                None,
+            )
+            if role is None:
                 return self.send(401, {"error": "Access token required."})
-            match = re.fullmatch(r"/api/runs/([0-9a-f]{16})(/evidence|/stop)?", path)
+            match = re.fullmatch(
+                r"/api/runs/([0-9a-f]{16})(/evidence|/stop|/report|/internal-report)?",
+                path,
+            )
+            if role == "metrics" and (post or path != "/metrics"):
+                return self.send(403, {"error": "Metrics access only."})
+            if role == "viewer" and (
+                post
+                or not (
+                    path == "/api/overview" or (match and match[2] in (None, "/report"))
+                )
+            ):
+                return self.send(
+                    403, {"error": "This action requires operator access."}
+                )
             if not post:
+                if path == "/api/guide":
+                    return self.send(200, app.planner.view())
+                if path == "/api/activity":
+                    return self.send(200, app.events())
                 if path == "/api/overview":
                     runs = app.history()
                     return self.send(
                         200,
                         dict(
                             version=VERSION,
+                            role=role,
                             namespace=app.scope,
                             cluster=app.cluster,
                             retention=app.keep,
@@ -482,7 +561,11 @@ class Handler(BaseHTTPRequestHandler):
                         {
                             **doc,
                             "items": [
-                                {k: v for k, v in x.items() if k != "targets"}
+                                {
+                                    k: v
+                                    for k, v in x.items()
+                                    if k not in ("targets", "selector", "podLabels")
+                                }
                                 for x in doc["items"]
                             ],
                         },
@@ -491,9 +574,34 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200, app.scan())
                 if match and match[2] != "/stop":
                     doc = app.detail(match[1])
+                    if match[2] in ("/report", "/internal-report"):
+                        if not doc["verified"]:
+                            raise RuntimeError(
+                                "Only completed and verified evidence can be exported."
+                            )
+                        private = match[2] == "/internal-report"
+                        body = reporting.render(doc, private)
+                        app.audit(
+                            role,
+                            "internal report" if private else "redacted report",
+                            match[1],
+                        )
+                        return self.send(
+                            200,
+                            body,
+                            "text/html; charset=utf-8",
+                            filename="autonomyguard-internal-" + match[1] + ".html"
+                            if private
+                            else "autonomyguard-summary.html",
+                        )
                     if match[2] == "/evidence":
                         if not doc["hmacSha256"]:
                             raise RuntimeError("Wait for the drill to finish.")
+                        if not doc["verified"]:
+                            raise RuntimeError(
+                                "Evidence failed integrity verification."
+                            )
+                        app.audit(role, "evidence exported", match[1])
                         return self.send(
                             200, doc, filename="autonomyguard-" + match[1] + ".json"
                         )
@@ -508,6 +616,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0 <= length <= (8192 if path == "/api/assess" else 512):
                     return self.send(413, {"error": "Invalid request size."})
                 data = json.loads(self.rfile.read(length) or b"{}")
+                if path in ("/api/guide/plan", "/api/guide/start"):
+                    try:
+                        if path.endswith("/plan"):
+                            return self.send(200, app.planner.prepare(data))
+                        return self.send(202, {"id": app.planner.launch(data)})
+                    except ValueError as exc:
+                        return self.send(400, {"error": str(exc)})
                 if path == "/api/assess":
                     try:
                         plan = app.catalog.plan(data)
@@ -519,6 +634,12 @@ class Handler(BaseHTTPRequestHandler):
                     and isinstance(data, dict)
                     and set(data) == {"profile"}
                 ):
+                    if any(
+                        b["profile"] == data["profile"] for b in app.planner.bindings
+                    ):
+                        raise RuntimeError(
+                            "Use Plan to review this linked application first."
+                        )
                     return self.send(202, {"id": app.start(data["profile"])})
                 if match and match[2] == "/stop":
                     app.stop(match[1])

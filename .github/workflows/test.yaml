@@ -14,14 +14,17 @@ jobs:
       - uses: azure/setup-helm@v4
         with:
           version: v3.18.6
-      - run: make test package
+      - run: |
+          make test lint
+          (cd dist && sha256sum -c SHA256SUMS)
+          helm lint --strict dist/autonomyguard-1.0.0.tgz
       - uses: helm/kind-action@v1
         with:
           cluster_name: ag-ci
       - name: Install and exercise one lab
         run: |
           set -euo pipefail
-          helm install guard dist/autonomyguard-0.7.0.tgz -f examples/relay-demo.yaml -n ag-lab-ci --create-namespace --wait --timeout 5m --set persistence.enabled=false
+          helm install guard dist/autonomyguard-1.0.0.tgz -f examples/relay-demo.yaml -n ag-lab-ci --create-namespace --wait --timeout 5m --set persistence.enabled=false
           helm test guard -n ag-lab-ci
           kubectl -n ag-lab-ci port-forward svc/guard-ag 18080:8080 >/tmp/forward.log 2>&1 &
           pf=$!
@@ -32,6 +35,11 @@ jobs:
           export AG_TOKEN
           python3 scripts/guard.py --port 18080 run lab-identity --out ci-report.json
           python3 -c 'import json; d=json.load(open("ci-report.json")); assert d["verified"] and d["report"]["phase"]=="complete" and d["report"]["status"]=="fail"'
+          python3 scripts/guard.py --port 18080 guide > plan.json
+          python3 -c 'import json; rows=json.load(open("plan.json"))["applications"]; assert any(x["kind"]=="Deployment" and x["name"]=="guard-ag-demo" for x in rows)'
+          DRILL_ID="$(python3 -c 'import json; print(json.load(open("ci-report.json"))["report"]["id"])')"
+          python3 scripts/guard.py --port 18080 report "$DRILL_ID" --out demo.html
+          grep -q 'Continuity target missed' demo.html
           python3 scripts/guard.py --port 18080 run relay-outage --timeout 100 --out relay-report.json
           python3 -c 'import json; d=json.load(open("relay-report.json")); r=d["report"]; assert d["verified"] and r["phase"]=="complete" and r["relay"]["blocked"]>0 and r["status"]=="fail"'
       - uses: actions/upload-artifact@v4

@@ -72,6 +72,17 @@ capabilities:
 {{- end -}}
 {{- if not $critical -}}{{ fail "Include at least one critical check per profile" }}{{- end -}}
 {{- end -}}
+{{- $bound := dict -}}
+{{- $scopes := include "ag.scopes" . | fromJsonArray -}}
+{{- range $g := .Values.guides -}}
+{{- if or (not $.Values.inventory.enabled) (not (or (has "*" $scopes) (has $g.namespace $scopes))) -}}
+{{- fail "Every guide needs a workload namespace in the enabled inventory" -}}
+{{- end -}}
+{{- if or (eq $g.profile "fixture") (not (hasKey $ids $g.profile)) (hasKey $bound $g.profile) -}}
+{{- fail "Each guide needs a distinct configured profile or the enabled relay-outage profile" -}}
+{{- end -}}
+{{- $_ := set $bound $g.profile true -}}
+{{- end -}}
 {{- toJson $profiles -}}
 {{- end }}
 

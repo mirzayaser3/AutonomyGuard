@@ -11,3 +11,6 @@ fleet*.json
 *-report.json
 *.sqlite*
 *.private.yaml
+viewer-token
+metrics-token
+autonomyguard-*.html

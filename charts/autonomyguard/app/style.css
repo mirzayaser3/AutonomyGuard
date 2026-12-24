@@ -1113,3 +1113,76 @@ nav {
     align-items: flex-start;
   }
 }
+
+.guided {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  align-items: start;
+}
+.guided .panel,
+.spec b {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.guided p {
+  line-height: 1.55;
+  margin-bottom: 20px;
+}
+.guided label {
+  display: block;
+  margin-top: 12px;
+  font-weight: 600;
+}
+.guided .actions {
+  justify-content: flex-end;
+  margin-top: 24px;
+}
+.gConsent {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0;
+}
+.gConsent input {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  margin: 0;
+}
+dialog .spec b {
+  word-break: break-word;
+}
+@media (min-width: 1081px) and (max-width: 1220px) {
+  nav {
+    gap: 14px;
+  }
+  nav a svg {
+    display: none;
+  }
+}
+@media (max-width: 860px) {
+  .guided {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  nav {
+    overflow-x: auto;
+  }
+}
+@media (max-width: 570px) {
+  nav {
+    gap: 5px;
+  }
+  nav a {
+    letter-spacing: -0.02em;
+  }
+}
+@media (max-width: 360px) {
+  nav {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    height: 84px;
+    gap: 0;
+  }
+  nav a {
+    justify-content: center;
+  }
+}
