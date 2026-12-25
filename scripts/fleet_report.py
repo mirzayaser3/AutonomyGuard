@@ -40,14 +40,16 @@ td:nth-child(3){font-weight:650}footer span{margin-right:auto}.foot{font-size:13
 <script>
 "use strict";
 const $=id=>document.getElementById(id), d=JSON.parse($("source").textContent), plan=d.command==="plan";
+if (d.synthetic) $("stamp").style.color="#ffdc8c";
 const actions={scan:"Service readiness",plan:"Observation plan",run:"Service observations",collect:"Profile comparison"};
 $("title").textContent=actions[d.command]+" · "+["Passed","Failed","Incomplete"][d.exit];
-$("stamp").textContent="Captured "+new Date(d.finished).toISOString().slice(0,19).replace("T"," ")+" UTC";
+$("stamp").textContent=(d.synthetic?"SYNTHETIC DATA · ":"")+"Captured "+new Date(d.finished).toISOString().slice(0,19).replace("T"," ")+" UTC";
 $("subtitle").textContent={scan:"A ready endpoint is a Kubernetes signal. Check an actual operation before drawing conclusions about users.",
 plan:"Review the targets before approving. No service checks have started.",
 run:"Sequential observation windows per cluster. No dependency was interrupted.",
 collect:"Previously recorded evidence for "+d.spec.profile+" at collection time. Maximum age "+d.spec.maxAge+" seconds."}[d.command];
 $("scope").textContent="Private snapshot · "+d.sites.length+" cluster entries · An unknown result requires investigation. This report does not refresh.";
+if(plan) $("subtitle").textContent+=" Each window runs for "+d.spec.duration+" seconds. The first cluster must pass before other clusters start.";
 const overview=[],detail=[];
 const labels={pass:plan?"Selected":"Passed",fail:"Failed",unknown:"Unknown"};
 for(const s of d.sites){

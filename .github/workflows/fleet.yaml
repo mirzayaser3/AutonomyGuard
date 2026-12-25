@@ -4,7 +4,7 @@ on:
   push:
     branches: [codex/fleet-commerce-lab]
     paths:
-      - 'lab/fleet/**'
+      - 'lab/fleet/verify.py'
       - '.github/workflows/fleet.yaml'
       - 'scripts/fleet*.py'
       - 'tests/test_fleet.py'

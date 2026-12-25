@@ -81,6 +81,7 @@ def contexts():
         current = servers[entry["context"]["cluster"]]
         address = current.get("server", "")
         if current.get("insecure-skip-tls-verify") or urlsplit(address).scheme != "https":
+            result[entry["name"]] = None
             continue
         result[entry["name"]] = digest(address.rstrip("/"))
     return result
@@ -118,6 +119,7 @@ def selection(config, mapping):
 def generate(args):
     mapping = contexts()
     names = sorted(n for n in mapping if fnmatch.fnmatchcase(n, args.match))
+    need(all(mapping[n] for n in names), "The context pattern includes an insecure API server")
     sites = [dict(id=n if string(n, DNS) else "site-" + digest(n)[:16],
                   context=n, serverHash=mapping[n]) for n in names]
     labels = {}
@@ -128,13 +130,21 @@ def generate(args):
     result = dict(sites=sites, namespaces=args.namespace, labels=labels, minimum=args.minimum,
                   agentNamespace=args.agent_namespace, agentService=args.agent_service)
     selection(result, mapping)
-    write(args.out, result)
+    if args.partition_size:
+        need(1 <= args.partition_size <= 2000, "Invalid partition size")
+        args.out.mkdir(mode=0o700,parents=True,exist_ok=False)
+        for i in range(0,len(sites),args.partition_size):
+            write(args.out / f"part-{1+i//args.partition_size:04d}.json",
+                  dict(result,sites=sites[i:i+args.partition_size]))
+    else:
+        write(args.out, result)
     print(f"Selected {len(sites)} HTTPS contexts. Review {args.out} before use.")
 
 
 def pages(site, path, selector=""):
     token, seen = "", set()
     for _ in range(100):
+        need(not STOP.is_set(), "Stopped")
         query = urlencode({"limit": 200, "continue": token, "labelSelector": selector})
         obj = kubectl(["--context=" + site["context"], "--request-timeout=15s",
                        "get", "--raw=" + path + "?" + query], 22)
@@ -210,6 +220,12 @@ def connection(site, config, tokens):
             match = re.match(rb"Forwarding from 127\.0\.0\.1:(\d+) -> 8080", p.stdout.readline(256))
             need(match, "Could not forward the agent service")
             port = int(match[1])
+            # kubectl logs a line for every connection. A full pipe stalls long runs.
+            def drain():
+                while p.stdout.read(4096):
+                    pass
+            reader = threading.Thread(target=drain, daemon=True)
+            reader.start()
 
             def api(path, body=None):
                 need(p.poll() is None, "Port-forward ended")
@@ -233,6 +249,9 @@ def connection(site, config, tokens):
                 p.wait(5)
             except sp.TimeoutExpired:
                 p.kill()
+                p.wait()
+            if "reader" in locals():
+                reader.join(2)
 
 
 def snapshot(api):
@@ -320,6 +339,7 @@ def execute(sites, worker, jobs, budget, out, canary=False):
     """Bound the number of active clusters. Never enqueue another wave after a trip."""
     results = {}
     pending = iter(sites)
+    remaining = 500000
     bad = 0
 
     def one(site):
@@ -350,6 +370,12 @@ def execute(sites, worker, jobs, budget, out, canary=False):
             for task in done:
                 active.pop(task)
                 item = task.result()
+                count = len(item.get("rows", item.get("targets", [])))
+                if count > remaining:
+                    item = dict(id=item["id"], status="unknown", error="Report exceeds 500000 rows. Partition the inventory.")
+                    budget = 1
+                else:
+                    remaining -= count
                 if item["status"] != "pass":
                     bad += 1
                     if canary and not results:
@@ -421,6 +447,8 @@ def dispatch(args):
     detail.mkdir(mode=0o700)
     if args.cmd == "run":
         (args.out / "journal").mkdir(mode=0o700)
+        # Exclusive on the shared plan directory. A copied plan is a separate trust boundary.
+        write(args.plan.with_name(".used-" + args.approve), dict(started=started))
 
     def worker(site):
         if args.cmd == "scan":
@@ -463,6 +491,7 @@ def main():
     init.add_argument("--namespace", action="append", required=True)
     init.add_argument("--label", action="append", default=[])
     init.add_argument("--minimum", type=int, default=1)
+    init.add_argument("--partition-size", type=int, default=0, help="Write disjoint inventories into a new directory")
     init.add_argument("--agent-namespace", default="autonomyguard")
     init.add_argument("--agent-service", default="guard-ag")
     init.add_argument("--out", type=Path, required=True)
