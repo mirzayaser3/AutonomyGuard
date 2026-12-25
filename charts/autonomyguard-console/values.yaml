@@ -1,0 +1,12 @@
+image: docker.io/library/python:3.13-slim
+# Set to a pre-provisioned Secret with two distinct keys named viewer and publisher.
+existingSecret: ""
+staleSeconds: 300
+persistence:
+  enabled: true
+  size: 1Gi
+  storageClass: ""
+  existingClaim: ""
+resources:
+  requests: {cpu: 100m, memory: 96Mi}
+  limits: {cpu: "2", memory: 1Gi}

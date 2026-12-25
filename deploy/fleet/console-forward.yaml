@@ -1,0 +1,16 @@
+# Bind in the dedicated management namespace. Supply --publisher-file separately.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: autonomyguard-console-forward
+rules:
+  - apiGroups: [""]
+    resources: ["services"]
+    resourceNames: ["ag-console"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/portforward"]
+    verbs: ["create", "get"]

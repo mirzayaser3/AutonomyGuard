@@ -17,3 +17,6 @@ autonomyguard-*.html
 
 # Local pilot outputs
 ag-shop-*.json
+publisher
+publisher-token
+console-scope*.json

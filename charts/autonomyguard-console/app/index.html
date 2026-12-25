@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fleet console · AutonomyGuard</title>
+  <link rel="stylesheet" href="/console.css">
+  <script defer src="/console.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <div class="brand"><svg viewBox="0 0 32 34" width="30" height="32" fill="none" aria-hidden="true"><path d="M16 2 29 8v9c0 7-7 12-13 15C10 29 3 24 3 17V8Z" stroke="#57ddbf" stroke-width="2.6"/><path d="m9 17 5 5 9-11" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>AutonomyGuard</div>
+  <span class="division">Fleet console</span><span class="spacer"></span><span id="mode">Read only</span><button id="leave" hidden>Sign out</button>
+</div></header>
+<main class="wrap">
+  <form id="gate" class="card">
+    <p class="eyebrow">Fleet console</p><h1>Connect to your fleet</h1>
+    <p>Enter the viewer key from your console terminal or platform administrator.</p>
+    <label for="key">Viewer key</label>
+    <input type="password" id="key" autocomplete="off" required maxlength="128">
+    <button class="primary">Open console</button>
+    <p role="alert" id="error"></p>
+  </form>
+  <section id="workspace" hidden>
+    <div class="intro">
+      <div><h1>Application readiness</h1><p id="subtitle">Choose clusters, then select the applications you want to check.</p></div>
+      <div class="controls"><span id="sync"></span><button id="refresh">Refresh</button></div>
+    </div>
+    <div id="notice" role="status" hidden></div>
+    <div id="metrics" class="card"></div>
+    <div class="layout">
+      <section class="card clusters">
+        <div class="pad">
+          <div class="heading"><h2>Clusters</h2><span id="siteCount"></span><button class="link" id="clearSites">Clear</button></div>
+          <input type="search" id="siteSearch" aria-label="Search clusters" placeholder="Find a cluster">
+        </div>
+        <label class="bulk"><input type="checkbox" id="allSites"><span id="clusterMatches"></span></label>
+        <div id="sites"></div>
+        <div class="pager"><span id="clusterPage"></span><button id="backSite" aria-label="Previous clusters">‹</button><button id="nextSite" aria-label="Next clusters">›</button></div>
+      </section>
+      <section class="card applications">
+        <div class="pad">
+          <div class="heading"><h2>Applications</h2><span id="appCount"></span><button id="clearApps" class="link">Clear</button></div>
+          <div class="filters">
+            <input id="query" type="search" aria-label="Search applications" placeholder="Find an application">
+            <select id="namespace" aria-label="Namespace"><option value="">All namespaces</option></select>
+            <select id="kind" aria-label="Resource kind"><option value="">All kinds</option></select>
+            <select id="state" aria-label="Readiness"><option value="">All states</option><option value="ready">Ready</option><option value="degraded">Degraded</option><option value="unknown">Unknown</option></select>
+          </div>
+        </div>
+        <div class="bulk"><label><input id="allApps" type="checkbox"><span id="appMatches"></span></label><label class="only"><input type="checkbox" id="only">Selected only</label></div>
+        <div class="cols"><span>Application / namespace</span><span>Cluster</span><span>Kind</span><span>Status</span></div>
+        <div id="apps"></div>
+        <div class="pager"><span id="appPage"></span><button id="backApp" aria-label="Previous applications">‹</button><button id="nextApp" aria-label="Next applications">›</button></div>
+      </section>
+    </div>
+    <div class="card actions">
+      <div><strong id="summary" aria-live="polite"></strong><p id="scope"></p></div>
+      <button id="load">Load scope</button><input id="file" type="file" accept=".json" hidden>
+      <button id="save">Save scope</button><button class="primary" id="review">Review selection →</button>
+    </div>
+    <p id="feedback" role="status"></p>
+    <footer>Readiness uses the latest Kubernetes inventory. It does not test application transactions or disrupt workloads.</footer>
+  </section>
+</main>
+<dialog id="report" aria-labelledby="reportTitle">
+  <div class="heading"><h2 id="reportTitle">Selection report</h2><button class="link" id="close">Close</button></div>
+  <p id="reportTime"></p><div id="outcome"></div>
+  <p id="detail"></p><div id="issues"></div>
+  <button class="primary" id="download">Download JSON report</button>
+</dialog>
+</body></html>

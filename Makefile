@@ -36,3 +36,9 @@ fleet-test:
 
 fleet-scale:
 	python3 -B lab/fleet/scale.py --out "$$(mktemp -d)/fleet"
+
+.PHONY: console-check
+console-check:
+	node --check charts/autonomyguard-console/app/console.js
+	helm lint --strict charts/autonomyguard-console
+	helm template ag-console charts/autonomyguard-console --set existingSecret=keys --set persistence.enabled=false >/dev/null
