@@ -55,6 +55,12 @@ def assess(app):
             item["status"] = "unknown"
             continue
         checks = [{**c, "target": c.get("target", p["target"])} for c in r["results"]]
+        # Show actual samples in short drills. Never compress a multi-day run
+        # into a graphic that could conceal brief failures.
+        samples = [s for s in r["samples"] if s["phase"] == "isolated"]
+        if 1 <= len(samples) <= 32:
+            for i, check in enumerate(checks):
+                check["points"] = [[s["elapsed"], s["checks"][i]["ok"]] for s in samples]
         item.update(status=r["status"], results=checks, comparison=r["comparison"],
                     actions=r["advice"], baseline=r["baseline"])
         if "configCache" in r:
@@ -102,6 +108,18 @@ def sample_line(row):
     return f"Failed between {duration(last)} and {duration(t)}"
 
 
+def timeline(check):
+    points = check.get("points", [])
+    if not points:
+        return ""
+    states = {True: "healthy", False: "failed", None: "unknown"}
+    blocks = [
+        f'<i class="{states[ok]}" title="{duration(t)} · {states[ok]}"></i>'
+        for t, ok in points
+    ]
+    return '<div class="strip" aria-hidden="true">' + "".join(blocks) + "</div>"
+
+
 def section(item):
     status = item["status"]
     name = escape(item["name"])
@@ -111,9 +129,10 @@ def section(item):
         timing.append(duration(item["maxGap"]) + " gap limit")
     if item.get("ended"):
         timing.append(escape(item["ended"]))
+    dependency = escape(item["dependency"])
     top = f"""<section><div class="row"><h2>{name}</h2>
       <b class="tag {status}">{LABELS[status]}</b></div>
-      <div class="meta">{' &nbsp;·&nbsp; '.join(timing)}</div>"""
+      <div class="meta">{dependency} &nbsp;·&nbsp; {' &nbsp;·&nbsp; '.join(timing)}</div>"""
     if not item["results"]:
         explanation = item.get("message", "Complete a verified exercise before drawing a conclusion.")
         return top + f"<p>{escape(explanation)}</p></section>"
@@ -130,7 +149,7 @@ def section(item):
             change += "</small>"
         body.append(f"""<div class="check">
           <div><strong>{escape(c['name'])}</strong><small>{label} · {duration(c['target'])} target</small></div>
-          <div>{sample_line(c)}{change}</div>
+          <div>{sample_line(c)}{timeline(c)}{change}</div>
           <b class="{c['outcome']}">{LABELS[c['outcome']]}</b></div>""")
     actions = []
     for tip in item["actions"]:
@@ -152,6 +171,9 @@ section{margin:16px 0;background:white;border-radius:14px;padding:26px 30px;bord
 .meta,small,footer{font-size:13px;font-weight:450;color:#4e6a66}small{display:block}
 .check{border-top:1px solid #e1ebe7;padding:13px 0;display:grid;grid-template-columns:1fr 1.2fr 90px;gap:16px;align-items:center}
 .check b{text-align:right}.meta+.check{margin-top:20px}.tag{border-radius:8px;font-size:13px;padding:4px 11px;background:#fff3dc;color:#80520a}
+.strip{display:flex;gap:3px;margin:6px 0;max-width:235px;print-color-adjust:exact}
+.strip i{height:8px;border-radius:2px;flex:1;background:#a5b4b1}
+.strip .healthy{background:#008469}.strip .failed{background:#d35b37}
 .pass{color:#006651}.fail{color:#ae3c22}.tag.pass{background:#dff7ec}.tag.fail{background:#fff0eb}
 aside{padding:15px 19px;margin:12px 0 0;background:#f3f8f6;border-left:3px solid #10846e;font-size:14px}
 aside p:last-child{margin-bottom:0}footer{padding:8px 14px}aside,.check{break-inside:avoid}
@@ -172,6 +194,10 @@ def render(review):
         "Lab and relay results cover test traffic only. Check the date before relying on an assessment."
     )
     contents = "".join(section(item) for item in items)
+    if any(c.get("points") for item in items for c in item["results"]):
+        contents = ('<p class="meta">Each block is one sample in time order. '
+                    'Green indicates success, orange indicates failure and grey indicates missing data. '
+                    'Strips appear for up to 32 samples.</p>' + contents)
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">

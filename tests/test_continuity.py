@@ -144,6 +144,7 @@ class Review(unittest.TestCase):
         self.assertEqual(items["lab-config"]["comparison"][0]["change"], "improvement")
         body = continuity.render(view)
         self.assertIn(b"Previous drill", body)
+        self.assertIn(b'class="strip"', body)
         self.assertNotIn(b"<script>", body)
         self.assertNotIn(b"svc.cluster.local", body)
         with self.app.db:
