@@ -6,8 +6,6 @@ on:
     paths:
       - 'lab/commerce/**'
       - '.github/workflows/commerce.yaml'
-      - 'scripts/fleet.py'
-      - 'tests/test_fleet.py'
 permissions:
   contents: read
 concurrency:
