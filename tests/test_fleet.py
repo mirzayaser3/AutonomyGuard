@@ -187,3 +187,52 @@ class TestFleet(unittest.TestCase):
     def test_html_escapes_data(self):
         html=fleet.fleet_report.render({"name":"</script><img src=x>"})
         self.assertNotIn("<img",html)
+
+
+class TestInstall(unittest.TestCase):
+    def test_scoped_plan_and_single_use(self):
+        import argparse
+        import onboard
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            cfg=config()
+            inventory=root/"inventory.json"
+            fleet.write(inventory,cfg)
+            plan=root/"plan.json"
+            args=argparse.Namespace(action="plan",inventory=inventory,out=plan,
+                    secret="keys",http_path=["/ready"],image_digest="",workers=2)
+            contexts={s["context"]:s["serverHash"] for s in cfg["sites"]}
+            with patch.object(fleet,"contexts",return_value=contexts),patch.object(onboard.sp,"run") as call:
+                self.assertEqual(onboard.execute(args),0)
+                call.assert_not_called()
+                saved=json.loads(plan.read_text())
+                self.assertEqual(saved["values"]["inventory"]["namespaces"],["shop"])
+                self.assertFalse(saved["values"]["relay"]["enabled"])
+                args.action="install"
+                args.plan=plan
+                args.approve="bad"
+                args.out=root/"bad"
+                with self.assertRaises(fleet.Problem):
+                    onboard.execute(args)
+                call.assert_not_called()
+                args.approve=fleet.digest(saved)
+                args.out=root/"good"
+                call.return_value.returncode=0
+                self.assertEqual(onboard.execute(args),0)
+                self.assertEqual(call.call_count,2)
+                for invocation in call.call_args_list:
+                    cmd=invocation.args[0]
+                    self.assertEqual(cmd[:3],["helm","install","guard"])
+                    self.assertIn("--kube-context",cmd)
+                    self.assertIn("--atomic",cmd)
+                args.out=root/"replay"
+                with self.assertRaises(FileExistsError):
+                    onboard.execute(args)
+                self.assertEqual(call.call_count,2)
+
+    def test_settings_forbid_arbitrary_paths(self):
+        import onboard
+        with self.assertRaises(fleet.Problem):
+            onboard.settings(config(),"keys",["https://example.org"],"")
+        with self.assertRaises(fleet.Problem):
+            onboard.settings(config(),"bad/secret",[],"")

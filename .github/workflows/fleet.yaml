@@ -7,6 +7,7 @@ on:
       - 'lab/fleet/verify.py'
       - '.github/workflows/fleet.yaml'
       - 'scripts/fleet*.py'
+      - 'scripts/onboard.py'
       - 'tests/test_fleet.py'
 permissions:
   contents: read

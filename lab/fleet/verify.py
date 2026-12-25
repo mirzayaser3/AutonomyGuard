@@ -34,21 +34,26 @@ def cluster(config, tokens):
         print("Creating", name, flush=True)
         cmd("kind", "create", "cluster", "--name", name, "--kubeconfig", str(config),
             "--image", "kindest/node:v1.35.0", "--wait", "180s", timeout=420)
-        cmd("helm", "install", "guard", str(CHART), "--kubeconfig", str(config),
-            "--kube-context", ctx, "-n", NS, "--create-namespace", "--wait", "--timeout", "4m",
-            "--set", "persistence.enabled=false", "--set", "inventory.httpPaths={/readyz}")
-        raw = cmd(*kube, "exec", "deploy/guard-ag", "--", "cat", "/data/access-token")
+        cmd(*kube, "create", "namespace", NS)
+        raw = secrets.token_hex(32)
         (tokens / ctx).write_text(raw)
-        selector = json.loads(cmd(*kube, "get", "svc", "guard-ag", "-o", "json"))["spec"]["selector"]
-        services = [dict(apiVersion="v1", kind="Service",
-            metadata=dict(name=f"route-{i:03d}", labels={"test":"yes", "probe": "yes" if i == 0 else "no"}),
-            spec=dict(selector=selector, ports=[dict(name="http", port=8080, targetPort=8080)]))
-            for i in range(201)]
-        cmd(*kube, "create", "-f", "-", data=json.dumps(dict(apiVersion="v1", kind="List", items=services)))
+        keys = {"access-token":raw,"evidence.key":secrets.token_hex(32)}
+        cmd(*kube,"create","-f","-",data=json.dumps(dict(
+            apiVersion="v1",kind="Secret",metadata=dict(name="lab-keys"),stringData=keys)))
         yield ctx
     finally:
         print("Deleting", name, flush=True)
         cmd("kind", "delete", "cluster", "--name", name, "--kubeconfig", str(config))
+
+
+def create_routes(ctx):
+    kube = ["kubectl", "--context=" + ctx, "-n", NS]
+    selector = json.loads(cmd(*kube, "get", "svc", "guard-ag", "-o", "json"))["spec"]["selector"]
+    services = [dict(apiVersion="v1", kind="Service",
+        metadata=dict(name=f"route-{i:03d}", labels={"test":"yes", "probe": "yes" if i == 0 else "no"}),
+        spec=dict(selector=selector, ports=[dict(name="http", port=8080, targetPort=8080)]))
+        for i in range(201)]
+    cmd(*kube, "create", "-f", "-", data=json.dumps(dict(apiVersion="v1", kind="List", items=services)))
 
 
 def verify(home):
@@ -71,6 +76,14 @@ def verify(home):
         base = ["init", "--match", "kind-ag-fleet-*", "--namespace", NS, "--agent-namespace", NS]
         invoke(*base, "--label", "test=yes", "--minimum", "201", out=inventory)
         assert sorted(contexts) == sorted(s["context"] for s in json.loads(inventory.read_text())["sites"])
+        installer = [sys.executable, "-B", str(ROOT / "scripts/onboard.py")]
+        release = home / "install.json"
+        cmd(*installer, "plan", inventory, "--secret", "lab-keys", "--http-path", "/readyz", "--out", release)
+        cmd(*installer, "install", inventory, "--plan", release,
+            "--approve", fleet.digest(json.loads(release.read_text())), "--out", home / "rollout", timeout=700)
+        print("PASS approved first install on both clusters with existing Secrets and PVCs", flush=True)
+        for ctx in contexts:
+            create_routes(ctx)
         for i in range(15):
             out = home / f"scan-{i}"
             if not invoke("scan", inventory, out=out, soft=True):
@@ -93,8 +106,12 @@ def verify(home):
         print("PASS reviewed 30-second HTTP observations on two installations", flush=True)
         # The selection profile contains the same stable namespace/kind/name on both sites.
         profile = "selection-" + fleet.digest(["http", "/readyz", 30, [NS + "/Service/route-000"]])[:16]
+        # Verify the retained journal after replacing one dashboard pod.
+        kube = ["kubectl", "--context="+contexts[0], "-n", NS]
+        cmd(*kube, "rollout", "restart", "deployment/guard-ag")
+        cmd(*kube, "rollout", "status", "deployment/guard-ag", "--timeout=150s")
         invoke("collect", probes, "--tokens", tokens, "--profile", profile, out=home / "compare")
-        print("PASS comparable evidence from two agents", flush=True)
+        print("PASS comparable evidence from two agents after a pod restart", flush=True)
 
 
 if __name__ == "__main__":
