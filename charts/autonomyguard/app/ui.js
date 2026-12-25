@@ -64,6 +64,7 @@ const label = {
   partial: "Partial",
   regression: "Regression",
   earlier: "Earlier failure",
+  later: "Later failure",
   improvement: "Improved",
   unchanged: "No change",
 };
@@ -195,21 +196,70 @@ function lanes(r) {
       const result = r.results[i],
         last = rows.at(-1),
         first = result?.firstFailure;
-      return `<div class="lane"><div class="between"><b>${esc(c.name)}</b><small class="${first != null ? "fail" : last ? "green" : ""}">${first != null ? "First failure at " + sec(first) : last ? (result?.reason ? "Incomplete signal" : "Healthy through " + sec(last.elapsed)) : "Awaiting samples"}</small></div><div class="track">${blocks(i)}<em title="Target" style="left:${(100 * p.target) / width}%"></em></div></div>`;
+      return `<div class="lane"><div class="between"><b>${esc(c.name)} · ${sec(c.target ?? p.target)} target</b><small class="${first != null ? "fail" : last ? "green" : ""}">${first != null ? "First failure at " + sec(first) : last ? (result?.reason ? "Incomplete signal" : "Healthy through " + sec(last.elapsed)) : "Awaiting samples"}</small></div><div class="track">${blocks(i)}<em title="Target" style="left:${(100 * (c.target ?? p.target)) / width}%"></em></div></div>`;
     })
     .join(
       "",
     )}<div class="scale">${[0, 0.25, 0.5, 0.75, 1].map((f) => "<span>" + sec(f * p.duration) + "</span>").join("")}</div></div>
- <small>Dashed line marks the ${sec(p.target)} target. Each block represents a sample. Blank space has no observations.</small>${note(r.message, r.status === "fail" ? "fail" : "")}</section>`;
+ <small>Dashed lines mark each operation’s target. Each block represents a sample. Blank space has no observations.</small>${note(r.message, r.status === "fail" ? "fail" : "")}</section>`;
 }
+function continuityView(review) {
+  const view = (item) => {
+    const status = pill(item.status);
+    const open = item.id
+      ? `<button class="plain" data-open="${esc(item.id)}">Open drill ${icon("arrow")}</button>`
+      : "";
+    const rows = item.results.map((c) => {
+      const prev = item.comparison.find((x) => x.name === c.name);
+      const state = c.samplingGap
+        ? "Gap in sampling"
+        : c.firstFailure == null
+          ? c.lastHealthy == null ? "No reading" : "Through " + sec(c.lastHealthy)
+          : c.lastHealthy == null
+            ? "Failed at first check"
+            : sec(c.lastHealthy) + " to " + sec(c.firstFailure);
+      return `<tr><td><b>${esc(c.name)}</b><br><small>${c.critical ? "Required" : "Optional"}</small></td>
+        <td>${sec(c.target)}</td><td>${esc(state)}</td>
+        <td>${prev ? pill(prev.previous) : "—"}</td><td>${pill(c.outcome)}</td>
+        <td>${prev ? pill(prev.change) : "—"}</td></tr>`;
+    });
+    return `<section class="panel more review">
+      <div class="between"><div><h2>${esc(item.name)}</h2>
+      <p>${esc(item.dependency)} · ${esc(label[item.mode])} · ${sec(item.duration)} window${item.maxGap ? " · " + sec(item.maxGap) + " gap limit" : ""}</p></div>
+      <div class="actions">${status}${open}</div></div>
+      ${item.ended ? "<small>Completed " + esc(new Date(item.ended).toLocaleString()) + "</small>" : ""}
+      ${rows.length ? table(["Operation", "Target", "Observed window¹", "Previous", "Latest", "Change"], rows.join("")) : note(item.message || (item.status === "missing" ? "No matching drill. Choose Plan to review the exercise." : "Wait for verified results or check the original drill."))}
+      ${item.actions.map((a) => `<article class="advice"><h3>${esc(a.title)}</h3><p>${esc(a.evidence)}</p><div>${esc(a.action)}</div><p><strong>Retest</strong> · ${esc(a.verify)}</p></article>`).join("")}
+    </section>`;
+  };
+  const sections = [
+    ["staging", "Staging", "Only approved outages with an independent witness appear here."],
+    ["relay", "Dedicated relay", "Results apply only to traffic using the test route."],
+    ["lab", "Disposable labs", "These local exercises do not measure your workloads."],
+  ];
+  return title("Continuity review", "Latest matching drills for each dependency. Check the completion dates before use.",
+    '<button class="sub" data-action="continuityReport" title="Includes internal names">' + icon("down") + "Internal report</button>" + launch()) +
+    sections.map(([mode, heading, hint]) => {
+      const group = review.items.filter((item) => item.mode === mode);
+      if (!group.length) return "";
+      const met = group.filter((i) => i.status === "pass").length;
+      const missed = group.filter((i) => i.status === "fail").length;
+      return `<section class="reviewHeader"><h2>${heading}</h2><p>${hint}</p>
+        <div class="reviewCounts"><b>${met} met target</b><b>${missed} missed</b><span>${group.length - met - missed} unconfirmed</span></div></section>`
+        + group.map(view).join("");
+    }).join("") + '<p>¹ A range marks the last healthy and first failed samples. Events between checks may be missed. Open a drill to download evidence.</p>';
+}
+
 function dashboard(doc, detail) {
   const r = doc.report,
     p = r.profile,
     live = r.status === "running",
     first = r.results
-      .filter((x) => x.firstFailure != null)
+      .filter((x) => x.critical && x.firstFailure != null)
       .sort((a, b) => a.firstFailure - b.firstFailure)[0];
-  const good = r.results.filter((x) => x.outcome === "pass").length;
+  const required = r.results.filter((x) => x.critical);
+  const good = required.filter((x) => x.outcome === "pass").length;
+  const incomplete = !live && (r.phase !== "complete" || !doc.verified);
   const viewer = data.role === "viewer";
   const button = live
     ? viewer
@@ -230,8 +280,8 @@ function dashboard(doc, detail) {
     button + (data.runs[0]?.status === "running" ? "" : launch()),
   );
   out += `<div class="cards">${kpi("shield", "Drill result", label[r.status], live ? phase : p.mode === "observe" ? "Read-only observation" : "Recovery " + (r.phase === "complete" ? "verified" : "unconfirmed"), r.status)}
- ${kpi("clock", "First failure", sec(first?.firstFailure), first?.name ?? "No observed failures")}
- ${kpi("pulse", "Reached target", good + " / " + p.checks.length, "Capabilities at " + sec(p.target))}
+ ${kpi("clock", "First required failure", sec(first?.firstFailure), first?.name ?? "No observed failures")}
+ ${kpi("pulse", "Reached target", incomplete ? "—" : good + " / " + required.length, "Required operations")}
  ${kpi("time", p.mode === "observe" ? "Observation window" : "Isolation window", sec(p.duration), "Sample every " + sec(p.interval))}</div>
  <div class="split">${lanes(r)}<section class="panel"><div class="between"><h2>Drill details</h2>${pill(p.mode)}</div>
  ${spec([
@@ -249,6 +299,8 @@ function dashboard(doc, detail) {
          ["Scope", r.guide.namespace],
        ]
      : []),
+   ...(p.maxGap ? [["Maximum gap", sec(p.maxGap)]] : []),
+   ...(r.configCache != null ? [["Local rules", r.configCache ? "Snapshot enabled" : "Live lookup only"]] : []),
    ["Started", date(r.started)],
    ["Phase", phase],
    ["Sample rounds", r.sampleCount],
@@ -262,9 +314,9 @@ function dashboard(doc, detail) {
   if (doc.verified && r.advice?.length)
     out += `<section class="panel more"><h2>Recommendations</h2><p>Derived from the recorded samples. Review each action before making changes.</p>${r.advice.map((a) => `<article class="advice"><h3>${esc(a.title)}</h3><p>${esc(a.evidence)}</p><div>${esc(a.action)}</div><p><strong>Verify</strong> · ${esc(a.verify)}</p></article>`).join("")}</section>`;
   if (r.comparison.length)
-    out += `<section class="panel more"><div class="between"><h2>Regression comparison</h2><button class="plain" data-open="${r.baseline}">Previous run ${icon("arrow")}</button></div>${table(["Capability", "Previous failure", "Current failure", "Result"], r.comparison.map((c) => `<tr><td>${esc(c.name)}</td><td>${sec(c.previousFailure)}</td><td>${sec(c.currentFailure)}</td><td>${pill(c.change)}</td></tr>`).join(""))}</section>`;
+    out += `<section class="panel more"><div class="between"><h2>Before and after</h2><button class="plain" data-open="${r.baseline}">Previous run ${icon("arrow")}</button></div>${table(["Capability", "Previous failure", "Current failure", "Result"], r.comparison.map((c) => `<tr><td>${esc(c.name)}</td><td>${sec(c.previousFailure)}</td><td>${sec(c.currentFailure)}</td><td>${pill(c.change)}</td></tr>`).join(""))}</section>`;
   if (detail) {
-    out += `<section class="panel more"><h2>Capability evidence</h2>${table(["Name", "Required", "Last healthy before failure", "First failure", "Detail", "Peak latency", "Target"], r.results.map((c) => `<tr><td>${esc(c.name)}</td><td>${c.critical ? "Yes" : "No"}</td><td>${sec(c.lastHealthy)}</td><td>${sec(c.firstFailure)}</td><td>${esc(c.reason ?? "—")}</td><td>${c.peakMs == null ? "—" : esc(c.peakMs) + " ms"}</td><td>${pill(c.outcome)}</td></tr>`).join(""))}</section>`;
+    out += `<section class="panel more"><h2>Capability evidence</h2>${table(["Name", "Required", "Last healthy before failure", "First failure", "Detail", "Peak latency", "Target"], r.results.map((c) => `<tr><td>${esc(c.name)}</td><td>${c.critical ? "Yes" : "No"}</td><td>${sec(c.lastHealthy)}</td><td>${sec(c.firstFailure)}</td><td>${esc(c.reason ?? "—")}</td><td>${c.peakMs == null ? "—" : esc(c.peakMs) + " ms"}</td><td>${sec(c.target ?? p.target)} ${pill(incomplete ? "unknown" : c.outcome)}</td></tr>`).join(""))}</section>`;
     out += `<section class="panel more"><h2>Probe log</h2><p>Latest 100 rounds. Download evidence for the full record.</p>${table(
       ["Time", "Phase", "Witness", ...p.checks.map((c) => c.name)],
       r.samples
@@ -625,6 +677,7 @@ async function refresh() {
       data.cluster || data.namespace || "Local workspace";
     const menu = [
       ["overview", "home", "Overview"],
+      ["continuity", "shield", "Continuity"],
       ["guide", "play", "Plan"],
       ["resources", "resources", "Resources"],
       ["dependencies", "net", "Dependencies"],
@@ -666,7 +719,8 @@ async function refresh() {
       await loadResources();
       if (seq !== tick || !catalogDoc) return;
       html = catalogPage();
-    } else if (hash === "fleet") html = fleetView();
+    } else if (hash === "continuity") html = continuityView(await api("/api/continuity"));
+    else if (hash === "fleet") html = fleetView();
     else if (hash === "dependencies") {
       [inv, runtime] = await Promise.all([
         api("/api/inventory"),
@@ -729,7 +783,11 @@ async function refresh() {
   )
     timer = setTimeout(
       refresh,
-      data?.runs[0]?.status === "running" ? 1100 : 30000,
+      data?.runs[0]?.status === "running"
+        ? data.runs[0].phase === "isolated"
+          ? Math.min(30000, Math.max(1100, data.runs[0].profile.interval * 500))
+          : 1100
+        : 30000,
     );
 }
 function guideView(list) {
@@ -833,7 +891,7 @@ function mountGuide(list) {
             sec(p.duration) +
             " window · " +
             sec(p.target) +
-            " target. " +
+            " default target. " +
             (p.mode === "lab"
               ? "Only local lab services are affected."
               : p.mode === "observe"
@@ -858,7 +916,7 @@ function mountGuide(list) {
       const d = $("#dialog"),
         p = plan.profile;
       d.innerHTML = `<div class="between"><h2>Review plan</h2><button class="plain" aria-label="Close" data-action="close">${icon("close")}</button></div>
-    ${spec([["Application", plan.context.namespace + " / " + plan.context.application], ["Dependency", plan.context.dependency || "None"], ["Experiment", p.name], ["Window / target", sec(p.duration) + " / " + sec(p.target)], ["Checks", p.checks.map((c) => c.name + (c.critical ? "" : " (optional)")).join(" · ")], ...(plan.targets.length ? [["GET targets", plan.targets.join(" · ")]] : []), ...(plan.witness ? [["Witness", plan.witness]] : []), ...(plan.relayOrigin ? [["Relay origin", plan.relayOrigin]] : [])])}
+    ${spec([["Application", plan.context.namespace + " / " + plan.context.application], ["Dependency", plan.context.dependency || "None"], ["Experiment", p.name], ["Window / interval", sec(p.duration) + " / " + sec(p.interval)], ...(p.maxGap ? [["Maximum gap", sec(p.maxGap)]] : []), ["Targets", p.checks.map((c) => c.name + " " + sec(c.target ?? p.target) + (c.critical ? "" : " (optional)")).join(" · ")], ...(plan.targets.length ? [["GET targets", plan.targets.join(" · ")]] : []), ...(plan.witness ? [["Witness", plan.witness]] : []), ...(plan.relayOrigin ? [["Relay origin", plan.relayOrigin]] : [])])}
     ${note(plan.impact, plan.requiresConsent ? "unknown" : "")}
     ${plan.requiresConsent ? '<label class="gConsent"><input id="gConfirm" type="checkbox">I have approval for this scope and a recovery plan.</label>' : ""}
     <p class="err" role="alert" id="gError"></p>
@@ -894,17 +952,17 @@ function mountGuide(list) {
     }
   };
 }
-async function downloadReport(internal) {
+async function downloadReport(internal, review = false) {
   const id = selected;
   const res = await fetch(
-    "/api/runs/" + id + (internal ? "/internal-report" : "/report"),
+    review ? "/api/continuity/report" : "/api/runs/" + id + (internal ? "/internal-report" : "/report"),
     { headers: { Authorization: "Bearer " + token } },
   );
   if (res.status === 401) logout();
   if (!res.ok) throw Error((await res.json()).error || "Report unavailable");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(await res.blob());
-  a.download = internal
+  a.download = review ? "autonomyguard-continuity.html" : internal
     ? "autonomyguard-internal-" + id + ".html"
     : "autonomyguard-summary.html";
   a.click();
@@ -999,6 +1057,9 @@ document.addEventListener("click", async (e) => {
         break;
       case "close":
         $("#dialog").close();
+        break;
+      case "continuityReport":
+        await downloadReport(true, true);
         break;
       case "internal":
       case "report":

@@ -1,0 +1,36 @@
+# Template for a dedicated staging namespace. Replace every synthetic GET before use.
+# The operator owns interruption and rollback. Installing this file starts no drill.
+inventory:
+  enabled: false
+persistence:
+  enabled: true
+profiles:
+  - id: orders-configuration
+    mode: staging
+    name: Order processing without central configuration
+    dependency: Central configuration service
+    duration: 259200
+    target: 259200
+    interval: 60
+    maxGap: 90
+    timeout: 5
+    grace: 600
+    witness:
+      name: Uncached upstream read from the orders application
+      url: http://orders.ag-staging.svc.cluster.local:8080/probes/config-live
+      status: 200
+      failureStatus: 503
+    checks:
+      - name: Calculate shipping from approved rules
+        url: http://orders.ag-staging.svc.cluster.local:8080/probes/shipping
+        contains: '"shippingVerified":true'
+        maxLatencyMs: 1200
+      - name: Read an existing order
+        url: http://orders.ag-staging.svc.cluster.local:8080/probes/order
+        contains: '"orderVerified":true'
+        maxLatencyMs: 1200
+      - name: Optional estimate
+        url: http://orders.ag-staging.svc.cluster.local:8080/probes/estimate
+        contains: '"estimateVerified":true'
+        target: 86400
+        critical: false

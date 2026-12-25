@@ -429,6 +429,35 @@ def resource_command(args):
     return status
 
 
+def continuity_gate(review, profile, hours, max_age):
+    """Evaluate an existing staging drill without starting an outage."""
+    matches = [item for item in review["items"] if item["profile"] == profile]
+    if len(matches) != 1 or matches[0]["mode"] != "staging":
+        return 2, "Choose one configured staging profile"
+    item = matches[0]
+    if item["status"] not in ("pass", "fail"):
+        return 2, "No conclusive, verified result for this profile"
+    ended = datetime.fromisoformat(item["ended"].replace("Z", "+00:00"))
+    age = (datetime.now(timezone.utc) - ended).total_seconds()
+    if not -60 <= age <= max_age:
+        return 2, "Evidence is stale or the clocks disagree"
+    critical = [c for c in item["results"] if c["critical"]]
+    if not critical or any(c["outcome"] == "unknown" for c in critical):
+        return 2, "Incomplete required checks"
+    if hours and (
+        not item["maxGap"] or item["duration"] < hours * 3600
+        or any(c["target"] < hours * 3600 for c in critical)
+    ):
+        return 2, "Set a sampling gap limit and a sufficient target on every required check"
+    if item["status"] == "fail" or any(c["outcome"] == "fail" for c in critical):
+        return 1, "Required target missed"
+    if not all(c["outcome"] == "pass" and not c.get("samplingGap")
+               and c["lastHealthy"] is not None and c["lastHealthy"] >= c["target"]
+               for c in critical):
+        return 2, "Insufficient evidence through the target"
+    return 0, "Required targets met at sampled points"
+
+
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
@@ -438,6 +467,11 @@ def main():
     sub.add_parser("inventory")
     sub.add_parser("guide")
     sub.add_parser("activity")
+    review = sub.add_parser("continuity", help="Review existing outage evidence without starting a drill")
+    review.add_argument("--out", type=Path, help="Save an internal HTML report for all configured outages")
+    review.add_argument("--profile", help="Gate the latest matching staging result")
+    review.add_argument("--require-hours", type=int, choices=range(1, 169), metavar="1-168")
+    review.add_argument("--max-age", type=int, default=86400, help="Maximum age since completion in seconds")
     report = sub.add_parser("report", help="Save a redacted HTML summary")
     report.add_argument("id")
     report.add_argument("--out", type=Path, required=True)
@@ -510,6 +544,23 @@ def main():
     export.add_argument("id")
     export.add_argument("--out")
     args = parser.parse_args()
+    if args.cmd == "continuity":
+        if args.max_age < 1 or (args.require_hours and not args.profile):
+            parser.error("Use a positive max-age and specify --profile with --require-hours")
+        if args.out:
+            body = api(args.port, "continuity/report")
+            with args.out.open("xb") as file:
+                file.write(body)
+            print("Saved internal report", args.out)
+        if args.profile or not args.out:
+            doc = api(args.port, "continuity")
+            if not args.profile:
+                print(json.dumps(doc, indent=2))
+                return 0
+            code, message = continuity_gate(doc, args.profile, args.require_hours, args.max_age)
+            print(args.profile, message)
+            return code
+        return 0
     if args.cmd in ("resources", "assess"):
         return resource_command(args)
     if args.cmd == "fleet":
