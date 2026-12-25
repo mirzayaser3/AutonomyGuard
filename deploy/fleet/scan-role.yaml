@@ -1,0 +1,13 @@
+# Install this Role in each approved application namespace and bind your existing
+# scan identity there. It grants no writes or secret access.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: autonomyguard-service-reader
+rules:
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["list"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["list"]

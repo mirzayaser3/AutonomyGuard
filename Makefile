@@ -29,3 +29,10 @@ package: lint
 	helm package $(CHART) --destination dist
 	helm repo index dist
 	cd dist && shasum -a 256 autonomyguard-$(VERSION).tgz scripts/guard.py scripts/quickstart.sh examples/*.yaml > SHA256SUMS
+
+.PHONY: fleet-test fleet-scale
+fleet-test:
+	python3 -B -m unittest discover -s tests -p test_fleet.py -v
+
+fleet-scale:
+	python3 -B lab/fleet/scale.py --out "$$(mktemp -d)/fleet"

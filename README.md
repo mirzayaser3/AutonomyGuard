@@ -10,7 +10,21 @@ Choose a Kubernetes workload, review the dependency and measure the business ope
 
 [Request a guided pilot](https://github.com/mirzayaser3/AutonomyGuard/issues/new?template=pilot.yml) · [Pilot guide](https://github.com/mirzayaser3/AutonomyGuard/blob/main/docs/PILOT.md) · [Sample report](https://github.com/mirzayaser3/AutonomyGuard/blob/main/docs/sample-report.png) · [Helm chart](https://raw.githubusercontent.com/mirzayaser3/AutonomyGuard/main/dist/autonomyguard-1.0.1.tgz)
 
-**For guided development and staging pilots.** The dashboard and probes run inside your environment. No SaaS account, external database, application changes or service mesh is required for resource status checks. Live Kubernetes validation of this version is pending. The pilot request form is public. Do not post private information.
+**For guided development and staging pilots.** The dashboard and probes run inside your environment. No SaaS account, external database, application changes or service mesh is required for resource status checks. Chart 1.0.1 passed its [Kind smoke test](https://github.com/mirzayaser3/AutonomyGuard/actions/runs/51695753511). The pilot request form is public. Do not post private information.
+
+## Assess services across many clusters
+
+The [fleet runner](docs/FLEET.md) in this source checkout can scan trusted kubeconfig contexts with namespace and label filters. It produces a searchable HTML report and JSON results. Start with a read-only scan. It requires no per-cluster agent or Secret access. Replace the context pattern and namespace with an approved scope.
+
+```bash
+WORK=$(mktemp -d)
+python3 scripts/fleet.py init --match 'staging-*' --namespace shop --out "$WORK/sites.json"
+python3 -m json.tool "$WORK/sites.json"
+python3 scripts/fleet.py scan "$WORK/sites.json" --out "$WORK/readiness"
+echo "$WORK/readiness/index.html"
+```
+
+Use [reviewed Helm onboarding and observation windows](docs/FLEET.md) for live HTTP checks or profile comparisons. To reproduce the dependency outage tests, run the [separate disposable commerce lab](docs/LABS.md). The fleet runner is separate from the 32-installation dashboard import. The published chart has not changed.
 
 ## Try it locally in under a minute
 
@@ -285,4 +299,4 @@ Authenticated GET routes include `/api/overview`, `/api/inventory`, `/api/resour
 
 ## Source bundle
 
-Run `make lint` for static checks, `make package` to rebuild the local Helm repository and `make test` when ready to run the Python suite. The optional GitHub Actions workflow in the source bundle runs only on manual dispatch. For a local-only UI use `python3 -B charts/autonomyguard/app/server.py` from a private source directory and retrieve the generated token in `data/access-token`.
+Run `make lint` for static checks, `make package` to rebuild the local Helm repository and `make test` when ready to run the Python suite. The original test workflow is manual. Additional [lab workflows](docs/LABS.md) run on manual dispatch or matching changes to the development branch. For a local-only UI use `python3 -B charts/autonomyguard/app/server.py` from a private source directory and retrieve the generated token in `data/access-token`.
