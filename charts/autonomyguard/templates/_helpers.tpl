@@ -61,11 +61,13 @@ capabilities:
 {{- $_ := set $ids $p.id true -}}
 {{- $duration := int (default 60 $p.duration) -}}
 {{- $interval := int (default 2 $p.interval) -}}
+{{- if and (hasKey $p "maxGap") (or (lt (int $p.maxGap) $interval) (gt (int $p.maxGap) $duration)) -}}{{ fail "maxGap must fit between interval and duration" }}{{- end -}}
 {{- if or (gt (int (default 30 $p.target)) $duration) (lt $duration (mul 2 $interval)) (gt $duration (mul 6000 $interval)) -}}{{ fail "Set target within duration and use 2 to 6000 intervals" }}{{- end -}}
 {{- $names := dict -}}
 {{- $critical := false -}}
 {{- if $p.witness -}}{{- $_ := set $names $p.witness.name true -}}{{- end -}}
 {{- range $c := $p.checks -}}
+{{- if gt (int (default 0 $c.target)) $duration -}}{{ fail "Each capability target must fit the drill" }}{{- end -}}
 {{- if or (hasKey $names $c.name) (hasKey $c "failureStatus") -}}{{ fail "Use distinct check names and set failureStatus only on witnesses" }}{{- end -}}
 {{- $_ := set $names $c.name true -}}
 {{- if or (not (hasKey $c "critical")) $c.critical -}}{{- $critical = true -}}{{- end -}}

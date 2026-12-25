@@ -2,7 +2,11 @@
 
 <img src="https://raw.githubusercontent.com/mirzayaser3/AutonomyGuard/main/docs/autonomyguard.png" width="72" height="72" alt="AutonomyGuard logo">
 
-Helm chart **1.0.1** · Application **1.0.0**
+Published Helm chart **1.0.1** · Published application **1.0.0**
+
+**Disconnected operation pilot · Source candidate 1.1.0-rc.1**
+
+Run `python3 -B scripts/demo.py --pilot` from the repository root with Python 3.11+. Three local dependency outages and a configuration retest open in the Continuity review. Use `python3 -B scripts/demo.py --out autonomyguard-pilot.html` for an offline report. The [staging guide](docs/DISCONNECTED.md) includes per-operation targets, a 72-hour example and a read-only release check. Use this checkout for the candidate. The published archive below remains at 1.0.1.
 
 **How long can your application keep serving users when a dependency goes offline?**
 
@@ -142,7 +146,7 @@ To remove the temporary release, stop the port forward and run `helm uninstall g
 
 | Capability | How to use it |
 | --- | --- |
-| Local labs and Kubernetes fixture | Two built-in HTTP outage scenarios. The optional CLI fixture uses a temporary NetworkPolicy for a disposable client. |
+| Local labs and Kubernetes fixture | Three built-in HTTP outage scenarios in the source candidate. The optional CLI fixture uses a temporary NetworkPolicy for a disposable client. |
 | 0.2 · Third-party workloads | Configure read-only GET checks against existing Services. No source changes are needed for compatible endpoints. |
 | 0.3 · Runtime dependencies | Connect an existing Prometheus with Istio source metrics. See observed edges separately from workload declarations. |
 | 0.4 · Dependency outages | Route a dedicated lab client's GET through a fixed-origin relay. Enable the optional NGINX demo for a self-contained lab. |
@@ -295,7 +299,7 @@ Back up the volume and keys before upgrading. Startup adds the activity table if
 
 The dashboard uses a ClusterIP on port 8080 and plain HTTP. Restrict internal access. Do not expose it directly on the internet. This version uses shared bearer tokens by role, SQLite and one writer. It has no built-in SSO, per-user permissions or high availability. Use dedicated staging infrastructure. The default images use tags. Set `image.digest` and an approved `relay.demoImage` digest for reproducible environments.
 
-Authenticated GET routes include `/api/overview`, `/api/inventory`, `/api/resources`, `/api/resources/refresh`, `/api/runtime`, `/api/snapshot`, `/api/runs/{id}`, `/api/runs/{id}/evidence` and `/metrics`. Use JSON POST `/api/runs` with `{"profile":"lab-identity"}` to start and `/api/runs/{id}/stop` with `{}` to stop. The picker sends JSON POST `/api/assess` with `ids` from the catalog, `duration` in seconds and optional `httpPath`. Health routes `/readyz` and `/healthz` are unauthenticated. Operators can inspect `/api/guide` and `/api/activity`. Send JSON `{"app":"id","edge":"id","action":"status"}` to `POST /api/guide/plan` with the IDs from the guide. Use an empty edge only when the workload has none. Supported actions include `profile:<id>` and `get:<service id>:<approved path>`. Review the response before sending `ticket` and boolean `consent` to `POST /api/guide/start`. HTML downloads use `/api/runs/{id}/report` and `/api/runs/{id}/internal-report`.
+The source candidate adds operator-only GET routes at `/api/continuity` and `/api/continuity/report`. Authenticated GET routes include `/api/overview`, `/api/inventory`, `/api/resources`, `/api/resources/refresh`, `/api/runtime`, `/api/snapshot`, `/api/runs/{id}`, `/api/runs/{id}/evidence` and `/metrics`. Use JSON POST `/api/runs` with `{"profile":"lab-identity"}` to start and `/api/runs/{id}/stop` with `{}` to stop. The picker sends JSON POST `/api/assess` with `ids` from the catalog, `duration` in seconds and optional `httpPath`. Health routes `/readyz` and `/healthz` are unauthenticated. Operators can inspect `/api/guide` and `/api/activity`. Send JSON `{"app":"id","edge":"id","action":"status"}` to `POST /api/guide/plan` with the IDs from the guide. Use an empty edge only when the workload has none. Supported actions include `profile:<id>` and `get:<service id>:<approved path>`. Review the response before sending `ticket` and boolean `consent` to `POST /api/guide/start`. HTML downloads use `/api/runs/{id}/report` and `/api/runs/{id}/internal-report`.
 
 ## Source bundle
 

@@ -1,5 +1,5 @@
 CHART := charts/autonomyguard
-VERSION := 1.0.1
+VERSION := 1.1.0-rc.1
 .PHONY: run test lint package
 run:
 	python3 -B $(CHART)/app/server.py
@@ -8,6 +8,7 @@ test:
 	python3 -B -m unittest discover -s tests -v
 
 lint:
+	helm template guard $(CHART) -n autonomyguard -f examples/disconnected-72h.yaml >/dev/null
 	helm lint --strict $(CHART)
 	helm template guard $(CHART) -n ag-lab-demo -f examples/kind.yaml >/dev/null
 	helm template guard $(CHART) -n autonomyguard -f examples/staging.yaml >/dev/null
