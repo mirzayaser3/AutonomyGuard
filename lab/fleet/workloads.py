@@ -43,7 +43,7 @@ if passed != 200:
 def items(i):
     name = f"workload-{i:03d}"
     labels = {"tier":"fixture","app":name}
-    container = dict(name="web", image=IMAGE, imagePullPolicy="Never",
+    container = dict(name="web", image=IMAGE, imagePullPolicy="IfNotPresent",
                      command=["sh","-ec",f"echo {name} > /tmp/readyz; exec httpd -f -p 8080 -h /tmp"],
                      ports=[dict(containerPort=8080)],
                      readinessProbe=dict(httpGet=dict(path="/readyz",port=8080),periodSeconds=10),
@@ -79,8 +79,6 @@ def exercise(tmp):
     try:
         call("kind","create","cluster","--name",name,"--image","kindest/node:v1.35.0",
              "--config",str(spec),"--kubeconfig",str(config),"--wait","180s")
-        call("docker","pull",IMAGE)
-        call("kind","load","docker-image",IMAGE,"--name",name)
         call("helm","install","guard",str(CHART),"--kube-context",ctx,"-n",NS,"--create-namespace",
              "--wait","--timeout","4m","--set","persistence.enabled=false")
         print("Creating 200 Deployments and 200 Services",flush=True)
