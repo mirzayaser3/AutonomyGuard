@@ -1,11 +1,20 @@
 name: Commerce and fleet verification
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/fleet-commerce-lab]
+  pull_request:
+    branches: [main]
     paths:
       - 'lab/commerce/**'
       - '.github/workflows/commerce.yaml'
+      - 'dist/autonomyguard-*.tgz'
+      - 'charts/autonomyguard/**'
+  push:
+    branches: [main]
+    paths:
+      - 'lab/commerce/**'
+      - '.github/workflows/commerce.yaml'
+      - 'dist/autonomyguard-*.tgz'
+      - 'charts/autonomyguard/**'
 permissions:
   contents: read
 concurrency:
