@@ -14,3 +14,6 @@ fleet*.json
 viewer-token
 metrics-token
 autonomyguard-*.html
+
+# Local pilot outputs
+ag-shop-*.json
