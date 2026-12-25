@@ -138,8 +138,19 @@ def run(home, cluster, dest):
         print("Installing Helm chart 1.0.1 and waiting for shop services", flush=True)
         command("helm", "install", "guard", str(CHART), *helm, "-f", str(args), "--wait",
                 "--timeout", "5m", timeout=330)
-        command("helm", "test", "guard", *helm)
         command(*k, "wait", "--for=condition=available", "--timeout=360s", "deploy", "--all", timeout=390)
+        # Helm waits for the Deployment, while Service routing and DNS converge separately.
+        command(*k, "wait", "endpointslice", "-l", "kubernetes.io/service-name=guard-ag",
+                "--for=jsonpath={.endpoints[0].conditions.ready}=true", "--timeout=60s")
+        for attempt in range(3):
+            try:
+                command("helm", "test", "guard", *helm, "--timeout", "90s")
+                break
+            except RuntimeError:
+                print(command(*k, "logs", "guard-ag-test", "--tail=12"), flush=True)
+                if attempt == 2:
+                    raise
+                time.sleep(5)
         os.environ["AG_TOKEN"] = command(*k, "exec", "deploy/guard-ag", "--", "cat",
                                         "/data/access-token", quiet=True)
         with forward(k) as port:
@@ -157,6 +168,7 @@ def run(home, cluster, dest):
             data = {"readyServiceAliases": len(routes), "drills": []}
             for name in CASES:
                 uid = command(*k, "get", "deployment", name, "-o", "jsonpath={.metadata.uid}")
+                print("Starting", name, flush=True)
                 data["drills"].append(exercise(k, port, name, uid))
                 dest.write_text(json.dumps(data, indent=2) + "\n")
     except Exception:

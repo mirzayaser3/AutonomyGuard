@@ -29,8 +29,10 @@ def database():
 
 def cache():
     import redis
+    from redis.backoff import NoBackoff
+    from redis.retry import Retry
     client = redis.Redis(host="redis", password=os.environ["CACHE_PASSWORD"],
-                         socket_connect_timeout=0.6, socket_timeout=0.6, retry_on_timeout=False,
+                         socket_connect_timeout=0.6, socket_timeout=0.6, retry=Retry(NoBackoff(), 0),
                          decode_responses=True)
     try:
         # Seed the synthetic item when the disposable cache starts empty.
