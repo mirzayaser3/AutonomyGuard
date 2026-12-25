@@ -12,6 +12,7 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "charts/autonomyguard-console/app"))
 import hub
+from console_demo import build
 
 
 def snapshot():
@@ -66,7 +67,7 @@ def verify():
         save.value.save_as(path)
         page.click("#clearSites")
         page.set_input_files("#file",path)
-        page.wait_for_function("document.querySelector('#summary').textContent.includes('10 applications')")
+        page.locator('#summary').filter(has_text='10 applications').wait_for()
         page.click("#review")
         page.wait_for_selector("#report[open]")
         assert "incomplete" in page.inner_text("#outcome")
@@ -94,6 +95,20 @@ def verify():
         page.click("#close")
         page.set_viewport_size({"width":375,"height":812})
         assert page.evaluate("document.documentElement.scrollWidth")<=375
+        page.click("#leave")
+        page.wait_for_selector("#gate")
+        demo = Path(tmp)/"demo.html"
+        build(demo)
+        page.goto(demo.as_uri())
+        page.wait_for_selector("#workspace")
+        assert "1,500" in page.inner_text("#appMatches")
+        page.check("#allSites")
+        page.fill("#query","checkout-api")
+        page.check("#allApps")
+        assert "300 applications" in page.inner_text("#summary")
+        page.click("#review")
+        page.wait_for_selector("#report[open]")
+        assert "Synthetic" in page.inner_text("#reportTime")
         assert not errors,errors
         print("PASS 300 x 500 browser selection, paging, scope restore, replacement, export and mobile layout")
         browser.close()

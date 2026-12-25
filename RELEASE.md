@@ -23,4 +23,4 @@ This project contains the dashboard service in `charts/autonomyguard/app`, Helm 
 - Use two distinct lab installations. Confirm equivalent profiles compare and stale, changed, duplicated or missing data cannot pass. Import the JSON in Fleet.
 - Rehearse upgrades and rollback on a standalone backup of an existing lab release.
 
-The original test workflow is manual. The commerce, fleet, workload and synthetic verification jobs also run on matching paths on the fleet development branch. See [the lab guide](docs/LABS.md). The fleet tools live in the source checkout. Keep published 1.0.1 archives immutable.
+The original test workflow is manual. The console checks run for pull requests to main and pushes to main. Commerce, fleet, workload and synthetic checks run on relevant path changes. The [console](docs/CONSOLE.md) is a separate chart and CI packages it as a preview artifact. See [the lab guide](docs/LABS.md). The fleet tools live in the source checkout. Keep published 1.0.1 archives immutable.

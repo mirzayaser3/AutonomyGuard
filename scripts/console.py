@@ -7,7 +7,6 @@ import fnmatch
 import http.client
 import json
 import os
-import re
 import secrets
 import select
 import signal
@@ -142,8 +141,28 @@ def collect(args, sites):
         mapping = fleet.contexts()
     except Exception:
         mapping = {}
+    data, count, size = [], 0, 0
+    # Keep only a bounded window of futures, including when a cluster is slow.
+    waiting = iter(sites)
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
-        data = list(pool.map(lambda s: scan(s, args, mapping), sites))
+        active = set()
+        while not fleet.STOP.is_set():
+            while len(active) < args.workers:
+                site = next(waiting, None)
+                if site is None:
+                    break
+                active.add(pool.submit(scan, site, args, mapping))
+            if not active:
+                break
+            done, active = concurrent.futures.wait(active, return_when=concurrent.futures.FIRST_COMPLETED)
+            for future in done:
+                result = future.result()
+                count += len(result["rows"])
+                size += len(json.dumps(result, separators=(",", ":")))
+                fleet.need(count <= hub.MAX_ROWS and size <= hub.MAX_BYTES,
+                           "Snapshot too big. Narrow scope or run separate consoles.")
+                data.append(result)
+    data.sort(key=lambda s: s["name"])
     if fleet.STOP.is_set():
         raise InterruptedError()
     doc = dict(version=1, started=started, sites=data)
@@ -164,6 +183,9 @@ def sync(args, sites, publish):
                 return 0 if complete else 2
         except InterruptedError:
             break
+        except ConnectionError:
+            print("Tunnel lost. Restart the collector to reconnect.", file=sys.stderr)
+            return 2
         except Exception as exc:
             print("Sync failed. Check scope, access, size, clock and tunnel.",
                   type(exc).__name__, file=sys.stderr, flush=True)
@@ -191,7 +213,9 @@ def bridge(args):
         data = fleet.kubectl([*kubectl[1:], "get", "secret", RELEASE + "-keys", "-o", "json"])["data"]
         token = base64.b64decode(data["publisher"]).decode().strip()
         if sys.stdout.isatty():
-            print("Viewer key:", base64.b64decode(data["viewer"]).decode().strip())
+            view = base64.b64decode(data["viewer"]).decode().strip()
+            fleet.need(hub.safe(view, r"[a-zA-Z0-9_-]{32,128}"), "Invalid viewer key.")
+            print("Viewer key:", view)
     fleet.need(hub.safe(token, r"[a-zA-Z0-9_-]{32,128}"), "Invalid publisher key.")
     with sp.Popen([*kubectl, "port-forward", "--address=127.0.0.1", "svc/" + RELEASE,
                    f"{args.port}:8080"], stdout=sp.PIPE, stderr=sp.DEVNULL, stdin=sp.DEVNULL) as p:
@@ -202,7 +226,8 @@ def bridge(args):
             threading.Thread(target=drain, args=(p.stdout,),
                              daemon=True).start()
             def publish(raw):
-                fleet.need(p.poll() is None, "Tunnel closed")
+                if p.poll() is not None:
+                    raise ConnectionError("Tunnel closed")
                 conn = http.client.HTTPConnection("127.0.0.1", args.port, timeout=100)
                 try:
                     conn.request("POST", "/api/inventory", raw,

@@ -29,11 +29,16 @@ jobs:
       - run: python3 -m pip install playwright==1.56.0
       - run: python3 -B lab/fleet/console_browser.py
       - name: Package console preview
-        run: helm package charts/autonomyguard-console --destination packages
+        run: |
+          helm package charts/autonomyguard-console --destination packages
+          python3 -B lab/fleet/console_demo.py packages/console-demo.html
+          git archive --format=zip --output=packages/console-starter.zip HEAD \
+            charts/autonomyguard-console scripts/console.py scripts/fleet.py scripts/fleet_report.py \
+            deploy/fleet docs lab/fleet/console_demo.py
       - uses: actions/upload-artifact@v6
         with:
           name: console-preview
-          path: packages/*.tgz
+          path: packages/
           retention-days: 14
   clusters:
     runs-on: ubuntu-latest

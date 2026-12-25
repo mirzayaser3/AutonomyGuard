@@ -57,6 +57,7 @@
     let bad = 0, unknown = 0, unavailable = 0, count = 0;
     for (const s of sites) {
       count += s.rows.length;
+      s.expired = expired(s);
       const stale = lost(s);
       if (stale) { unavailable++; unknown += s.rows.length; }
       else { bad += s.bad; unknown += s.uncertain; }
@@ -165,6 +166,15 @@
       "Select a cluster on the left or choose all matching clusters.");
     text("summary",number(selected.size)+" applications · "+number(clusters.size)+" clusters selected");
     const hidden = selected.size - checked;
+    const covered = new Set();
+    for (const row of selected.values()) covered.add(row[0]);
+    $("trim").hidden = !selected.size || covered.size === clusters.size;
+    text("trim","Keep "+number(covered.size)+" matched clusters");
+    $("trim").onclick = () => {
+      for (const id of clusters.keys()) if (!covered.has(id)) clusters.delete(id);
+      renderSites();
+      rebuild();
+    };
     const missing = [...clusters.keys()].filter(id => !byId.has(id)).length;
     text("scope",missing ? missing+" previously selected clusters are missing. Review or clear the scope." :
       hidden ? number(hidden)+" selections outside the current results are still included." :
@@ -257,7 +267,7 @@
       const res = await fetch("/api/inventory",{headers:{Authorization:"Bearer "+viewer,"If-None-Match":tag},
         cache:"no-store",redirect:"error",signal:AbortSignal.timeout(45000)});
       if (res.status===401) {
-        if (!$("workspace").hidden) { location.reload(); return; }
+        if (!$("workspace").hidden) { disconnected = true; location.reload(); return; }
         throw Error();
       }
       if (!res.ok && res.status!==304) throw Error();
@@ -268,9 +278,10 @@
       }
       offset = Number(res.headers.get("X-Now")) - Math.floor(Date.now()/1000);
       ageLimit = Number(res.headers.get("X-Expiry"));
+      const repaint = changed || disconnected || sites.some(s=>s.expired !== expired(s));
       disconnected = false;
       $("gate").hidden=true; $("workspace").hidden=false; $("leave").hidden=false;
-      draw();
+      if (repaint) draw();
     } catch {
       disconnected = true;
       if ($("workspace").hidden) {

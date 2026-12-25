@@ -34,26 +34,29 @@ def validate(data):
           0 < data["started"] <= time.time() + 30)
     sites = data["sites"]
     check(isinstance(sites, list) and 1 <= len(sites) <= 2000)
-    seen, count = set(), 0
+    seen, names, count = set(), set(), 0
     for s in sites:
         check(isinstance(s, dict) and set(s) == {"id", "name", "at", "rows", "error"})
         check(safe(s["id"], r"[a-f0-9]{32}") and s["id"] not in seen)
         seen.add(s["id"])
         check(safe(s["name"], r"[^\x00-\x1f\x7f]{1,512}") and
               type(s["at"]) is int and data["started"] <= s["at"] <= time.time() + 30)
+        check(s["name"] not in names)
+        names.add(s["name"])
         rows = s["rows"]
         check(isinstance(rows, list) and len(rows) <= 10000 and
               s["error"] in ("", "unavailable", "changed", "too large") and not (s["error"] and rows))
         count += len(rows)
         check(count <= MAX_ROWS)
-        keys = set()
+        keys, identities = set(), set()
         for row in rows:
             check(isinstance(row, list) and len(row) == 5)
             ns, kind, name, uid, state = row
             check(safe(ns, DNS) and kind in KINDS and safe(name, r"[a-z0-9][a-z0-9.-]{0,252}")
                   and safe(uid, r"[a-f0-9]{32}") and state in STATES)
             key = (ns, kind, name)
-            check(key not in keys)
+            check(key not in keys and uid not in identities)
+            identities.add(uid)
             keys.add(key)
 
 
