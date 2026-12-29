@@ -1,0 +1,32 @@
+# Only for the disposable CI cluster, release guard, namespace ag-lab-continuity.
+inventory:
+  enabled: false
+persistence:
+  enabled: false
+fixture:
+  enabled: true
+profiles:
+  - id: sample-origin
+    name: Sample origin outage
+    dependency: Disposable origin
+    mode: staging
+    duration: 8
+    interval: 2
+    maxGap: 4
+    grace: 90
+    target: 8
+    witness:
+      name: Direct origin
+      url: http://guard-ag-client.ag-lab-continuity.svc.cluster.local:8080/witness
+      failureStatus: 503
+    checks:
+      - name: Local readiness
+        url: http://guard-ag-client.ag-lab-continuity.svc.cluster.local:8080/live
+        contains: available
+      - name: Fresh lookup
+        url: http://guard-ag-client.ag-lab-continuity.svc.cluster.local:8080/fresh
+        target: 5
+      - name: Cached lookup
+        url: http://guard-ag-client.ag-lab-continuity.svc.cluster.local:8080/cached
+        critical: false
+        target: 3

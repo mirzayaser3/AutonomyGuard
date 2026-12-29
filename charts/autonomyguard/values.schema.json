@@ -226,6 +226,11 @@
             "minimum": 1,
             "maximum": 604800
           },
+          "maxGap": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 604800
+          },
           "grace": {
             "type": "integer",
             "minimum": 1,
@@ -237,7 +242,10 @@
             "maximum": 10
           },
           "witness": {
-            "$ref": "#/definitions/probe"
+            "allOf": [
+              { "$ref": "#/definitions/probe" },
+              { "not": { "required": ["target"] } }
+            ]
           },
           "checks": {
             "type": "array",
@@ -259,9 +267,10 @@
                 "const": "observe"
               }
             },
-            "not": {
-              "required": ["witness"]
-            }
+            "not": { "anyOf": [
+              { "required": ["witness"] },
+              { "required": ["maxGap"] }
+            ] }
           },
           {
             "required": ["witness"],
@@ -367,6 +376,11 @@
         },
         "critical": {
           "type": "boolean"
+        },
+        "target": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 604800
         },
         "maxLatencyMs": {
           "type": "integer",

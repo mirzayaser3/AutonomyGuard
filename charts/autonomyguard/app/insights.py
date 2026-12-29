@@ -152,6 +152,13 @@ def recommend(r):
                     "Repeat the full window.",
                 )
         return advice
+    if any(c.get("samplingGap") for c in r["results"]):
+        add(
+            "Close the sampling gap",
+            "The time between observations exceeded the configured limit.",
+            "Inspect verifier CPU, probe latency, storage and network interruptions.",
+            "Repeat the full window with the same gap limit.",
+        )
     if r["status"] in ("unknown", "cancelled"):
         add(
             "Re-establish a valid measurement",
@@ -159,9 +166,26 @@ def recommend(r):
             "Check routing, baseline responses and the independent witness. Confirm any external isolation has ended.",
             "Repeat after all baseline checks pass. Discard incomplete windows from comparisons.",
         )
-    if r["status"] == "cancelled":
+    if r["status"] in ("unknown", "cancelled"):
         return advice
     mode = r["profile"]["mode"]
+    if mode == "lab" and r["profile"]["id"] == "lab-config":
+        if r["status"] == "pass" and r.get("configCache"):
+            add(
+                "Keep a bounded local copy",
+                "The lab served shipping rules from a validated snapshot and rejected expired rules.",
+                "Set a freshness limit with the application owner. Decide which operations must stop when rules expire.",
+                "Repeat with a cold cache, an expired copy and a revised configuration after recovery.",
+            )
+        elif not r.get("configCache"):
+            add(
+                "Review the live configuration lookup",
+                "The lab client had no local snapshot during isolation.",
+                "Save validated rules while the service is available. Reject expired copies.",
+                "Run the same outage with a bounded local snapshot.",
+            )
+        if advice:
+            return advice
     for change in r.get("comparison", []):
         if change["change"] in ("regression", "earlier"):
             add(
@@ -197,6 +221,20 @@ def recommend(r):
                 evidence,
                 "Compare response status, content and latency with service logs at that sample time. Check routing and timeouts.",
                 "Repeat the observation with the same latency budget and marker. No causal dependency is established.",
+            )
+        elif mode == "lab" and r["profile"]["id"] == "lab-artifact":
+            add(
+                "Prepare for a cold restart",
+                evidence,
+                "Preload the approved artifact in a local mirror and verify its digest before loading.",
+                "Start a new client without an in-memory copy while the origin is offline.",
+            )
+        elif mode == "lab" and r["profile"]["id"] == "lab-identity" and i == 1:
+            add(
+                "Decide which sign-ins require a live issuer",
+                evidence,
+                "Keep authentication fail-closed. Review whether a redundant issuer is required for new sign-ins.",
+                "Repeat with a fresh session and confirm that invalid credentials are still rejected.",
             )
         elif "lease" in reason.lower():
             add(

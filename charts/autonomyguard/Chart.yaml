@@ -2,8 +2,8 @@ apiVersion: v2
 name: autonomyguard
 description: Measure how long Kubernetes applications stay usable during a dependency outage. Run guided staging drills, check recovery and export continuity reports.
 type: application
-version: 1.0.1
-appVersion: "1.0.0"
+version: 1.1.0-rc.1
+appVersion: "1.1.0-rc.1"
 kubeVersion: ">=1.25.0-0"
 keywords:
   - kubernetes
@@ -24,9 +24,9 @@ annotations:
   artifacthub.io/category: monitoring-logging
   artifacthub.io/changes: |
     - kind: added
-      description: Added the AutonomyGuard icon, screenshots and links to the guided pilot and report.
-    - kind: changed
-      description: Updated the Helm chart description and discovery keywords. The application remains at 1.0.0.
+      description: Added per-operation targets, a staging sampling gap limit and a continuity review with an offline report.
+    - kind: added
+      description: Added a configuration outage lab with a bounded local fallback.
   artifacthub.io/links: |
     - name: Guided staging assessment
       url: https://github.com/mirzayaser3/AutonomyGuard/blob/main/docs/PILOT.md

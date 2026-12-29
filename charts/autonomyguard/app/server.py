@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import engine
+import continuity
 import guide
 import insights
 import reporting
@@ -22,7 +23,7 @@ import resources
 from relay import Relay
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "1.0.0"
+VERSION = "1.1.0-rc.1"
 
 
 def load_secret(folder, name):
@@ -68,6 +69,10 @@ def compare(current, previous):
             kind = "improvement"
         elif a is not None and b is not None and a + current["profile"]["interval"] < b:
             kind = "earlier"
+        elif a is not None and b is not None and b + current["profile"]["interval"] < a:
+            kind = "later"
+        elif "unknown" in (old["outcome"], new["outcome"]):
+            kind = "unknown"
         else:
             kind = "unchanged"
         rows.append(
@@ -76,6 +81,8 @@ def compare(current, previous):
                 "change": kind,
                 "previousFailure": b,
                 "currentFailure": a,
+                "previousHealthy": old.get("lastHealthy"),
+                "currentHealthy": new.get("lastHealthy"),
                 "previous": old["outcome"],
                 "current": new["outcome"],
             }
@@ -251,7 +258,7 @@ class Journal:
                 )
                 self.active = None
 
-    def start(self, pid, plan=None, context=None):
+    def start(self, pid, plan=None, context=None, *, config_cache=True):
         with self.lock:
             if self.active or self.stopping:
                 raise RuntimeError("A drill is already running or shutting down.")
@@ -278,6 +285,8 @@ class Journal:
             )
             if context:
                 r["guide"] = context
+            if p["id"] == "lab-config":
+                r["configCache"] = config_cache
             self.audit("operator", "started", rid)
             self.save(r, 0)
             self.active = (rid, event)
@@ -528,6 +537,15 @@ class Handler(BaseHTTPRequestHandler):
                     403, {"error": "This action requires operator access."}
                 )
             if not post:
+                if path in ("/api/continuity", "/api/continuity/report"):
+                    review = continuity.assess(app)
+                    if path.endswith("/report"):
+                        app.audit(role, "continuity report", "")
+                        return self.send(
+                            200, continuity.render(review), "text/html; charset=utf-8",
+                            filename="autonomyguard-continuity.html",
+                        )
+                    return self.send(200, review)
                 if path == "/api/guide":
                     return self.send(200, app.planner.view())
                 if path == "/api/activity":

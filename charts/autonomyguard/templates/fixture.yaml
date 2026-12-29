@@ -35,6 +35,10 @@ spec:
         checksum/fixture: {{ $.Files.Get "app/fixture.py" | sha256sum }}
     spec:
       automountServiceAccountToken: false
+      {{- if eq $role "origin" }}
+      # Stop the disposable origin before the client's nine-second cache expires.
+      terminationGracePeriodSeconds: 2
+      {{- end }}
       securityContext:
         {{- include "ag.security" $ | nindent 8 }}
       {{- with $.Values.imagePullSecrets }}

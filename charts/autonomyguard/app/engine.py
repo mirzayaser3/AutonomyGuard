@@ -45,6 +45,7 @@ def validate_profiles(profiles):
             "interval",
             "grace",
             "target",
+            "maxGap",
             "timeout",
         }:
             raise ValueError("unknown profile setting")
@@ -82,6 +83,11 @@ def validate_profiles(profiles):
             or p["duration"] / p["interval"] > 6000
         ):
             raise ValueError("target must fit the drill, with 2–6000 intervals")
+        if "maxGap" in p and (
+            mode != "staging" or type(p["maxGap"]) is not int
+            or not p["interval"] <= p["maxGap"] <= p["duration"]
+        ):
+            raise ValueError("staging maxGap must fit between interval and duration")
         if not isinstance(p.get("checks"), list) or not 1 <= len(p["checks"]) <= 8:
             raise ValueError("configure 1 to 8 capabilities")
         names = set()
@@ -96,6 +102,7 @@ def validate_profiles(profiles):
                 "failureStatus",
                 "critical",
                 "maxLatencyMs",
+                "target",
             }:
                 raise ValueError("unknown check setting")
             if (
@@ -138,6 +145,11 @@ def validate_profiles(profiles):
             limit = c.get("maxLatencyMs", 1)
             if type(limit) is not int or not 1 <= limit <= 60000:
                 raise ValueError("invalid latency limit")
+            if "target" in c and (
+                c is p.get("witness") or type(c["target"]) is not int
+                or not 1 <= c["target"] <= p["duration"]
+            ):
+                raise ValueError("each capability target must fit the drill")
             if c is p.get("witness"):
                 code = c.get("failureStatus", 503)
                 if type(code) != int or not 400 <= code < 600:
@@ -181,6 +193,12 @@ def lab_profiles(duration=18, lease=9):
             "Local artifact origin",
             ["Loaded artifact", "Cold download", "Cached reload"],
         ),
+        profile(
+            "lab-config",
+            "Configuration outage",
+            "Local configuration service",
+            ["Read shipping rules", "Reject expired rules"],
+        ),
     ]
 
 
@@ -214,12 +232,14 @@ def public_profile(p):
         },
         "mode": "lab" if p["id"].startswith("lab-") else p.get("mode", "staging"),
         "lease": p.get("lease"),
+        "maxGap": p.get("maxGap"),
         "signature": selection_signature(p),
         **({"source": p["source"]} if "source" in p else {}),
         "checks": [
             {
                 "name": c["name"],
                 "critical": c.get("critical", True),
+                "target": c.get("target", p["target"]),
                 "maxLatencyMs": c.get("maxLatencyMs"),
                 **({"resourceId": c["resourceId"]} if "resourceId" in c else {}),
                 "service": urlsplit(c.get("url", "")).hostname,
@@ -286,12 +306,14 @@ def http_check(c, timeout):
 class LocalLab:
     """Disposable loopback provider plus a client with local state. No external traffic."""
 
-    def __init__(self, p):
+    def __init__(self, p, config_cache=True):
         self.p = p
         self.key = secrets.token_bytes(32)
         self.artifact = secrets.token_bytes(2048)
         self.digest = hashlib.sha256(self.artifact).digest()
         self.identity = p["id"] == "lab-identity"
+        self.config_cache = config_cache
+        self.rules = None
         self.server = None
         self.port = 0
         self.cached = None
@@ -311,6 +333,8 @@ class LocalLab:
                     body += b"." + hmac.digest(lab.key, body, "sha256").hex().encode()
                 elif self.path == "/artifact":
                     body = lab.artifact
+                elif self.path == "/rules":
+                    body = canonical({"revision": 1, "freeShippingAbove": 50})
                 else:
                     body = b"ok"
                 self.send_response(200)
@@ -362,7 +386,34 @@ class LocalLab:
         except ConnectionRefusedError:
             return {"ok": False, "down": True, "detail": "Connection refused"}
 
+    @staticmethod
+    def valid_rules(snapshot):
+        if snapshot and time.monotonic() < snapshot[0]:
+            return snapshot[1]
+        return None
+
+    def configuration(self, i):
+        if i == 1:
+            expired = (time.monotonic() - 1, {"freeShippingAbove": 0})
+            refused = self.valid_rules(expired) is None
+            return dict(ok=refused, detail="Expired rules rejected" if refused else "Stale rules used")
+        try:
+            rules = json.loads(self.get("/rules"))
+            if rules != {"revision": 1, "freeShippingAbove": 50}:
+                return dict(ok=False, detail="Unexpected configuration")
+            if self.config_cache:
+                self.rules = (time.monotonic() + self.p["duration"] + 5, rules)
+            source = "Live configuration"
+        except ConnectionRefusedError:
+            rules = self.valid_rules(self.rules)
+            if not rules:
+                return dict(ok=False, detail="No valid local rules")
+            source = "Local snapshot"
+        return dict(ok=rules["freeShippingAbove"] == 50, detail=source)
+
     def capability(self, i):
+        if self.p["id"] == "lab-config":
+            return self.configuration(i)
         if self.identity:
             if i == 2:
                 conn = http.client.HTTPConnection(
@@ -413,7 +464,18 @@ def summarize(profile, samples):
     if profile.get("mode") == "observe":
         rows = [s for s in samples if s["phase"] == "observation"]
     result = []
+    # Keep a late first sample or a long data gap from becoming a continuity pass.
+    # One early gap invalidates only claims that cross it.
+    gap_start = None
+    if profile.get("maxGap"):
+        previous = 0
+        for row in rows:
+            if row["elapsed"] - previous > profile["maxGap"]:
+                gap_start = previous
+                break
+            previous = row["elapsed"]
     for i, c in enumerate(profile["checks"]):
+        target = c.get("target", profile["target"])
         failures = [s for s in rows if s["checks"][i]["ok"] is False]
         gaps = [s for s in rows if s["checks"][i]["ok"] is None]
         first = failures[0] if failures else None
@@ -423,18 +485,23 @@ def summarize(profile, samples):
             if s["checks"][i]["ok"] is True
             and (not first or s["elapsed"] < first["elapsed"])
         ]
-        lower = max(before, default=0)
-        hit = lower >= profile["target"] and not any(
-            g["elapsed"] <= profile["target"] for g in gaps
+        lower = max(before, default=None)
+        sparse = gap_start is not None and gap_start < target
+        hit = lower is not None and lower >= target and not sparse and not any(
+            g["elapsed"] <= target for g in gaps
         )
-        fail = bool(first and first["elapsed"] <= profile["target"] and not hit)
+        fail = bool(first and first["elapsed"] <= target and not hit)
         result.append(
             {
                 **c,
-                "lastHealthy": lower if before else None,
+                "target": target,
+                "lastHealthy": lower,
+                "samplingGap": sparse,
                 "firstFailure": first["elapsed"] if first else None,
                 "reason": first["checks"][i]["detail"]
                 if first
+                else "Sampling gap exceeded the configured limit"
+                if sparse
                 else gaps[0]["checks"][i]["detail"]
                 if gaps
                 else None,
@@ -466,7 +533,7 @@ def execute(p, record, event, publish, relay=None, catalog=None):
     observe = p.get("mode") == "observe"
     relay = relay if p.get("mode") == "relay" else None
     initial = relay.stats() if relay else None
-    lab = LocalLab(p) if p["id"].startswith("lab-") else None
+    lab = LocalLab(p, record.get("configCache", True)) if p["id"].startswith("lab-") else None
     samples = record["samples"]
     clock = time.monotonic
     start = clock()
@@ -579,6 +646,7 @@ def execute(p, record, event, publish, relay=None, catalog=None):
                     "isolated",
                     "Sampling capabilities while the dependency is unavailable.",
                 )
+            targets = sorted({c.get("target", p["target"]) for c in p["checks"]})
             due = 0
             while True:
                 pause(isolated + due - clock())
@@ -590,8 +658,10 @@ def execute(p, record, event, publish, relay=None, catalog=None):
                 if row["elapsed"] >= p["duration"]:
                     break
                 due = min(p["duration"], due + p["interval"])
-                if row["elapsed"] < p["target"] < due:
-                    due = p["target"]
+                for target in targets:
+                    if row["elapsed"] < target < due:
+                        due = target
+                        break
                 if due + isolated < clock():
                     due = min(p["duration"], clock() - isolated + 0.05)
             if lab:

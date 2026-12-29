@@ -1,0 +1,62 @@
+name: Disconnected operation pilot
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/disconnected-pilot]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.18.6
+      - run: make test lint
+      - name: Package source chart and verify the installed pilot
+        run: |
+          mkdir -p build
+          helm package charts/autonomyguard -d build
+          helm lint --strict build/*.tgz -f examples/disconnected-72h.yaml
+          (cd build && sha256sum *.tgz > SHA256SUMS)
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: ag-continuity
+      - name: Check controlled loss and recovery on the disposable cluster
+        run: |
+          set -euo pipefail
+          ns=ag-lab-continuity
+          helm install guard build/*.tgz -n "$ns" --create-namespace -f lab/continuity/kind.yaml --wait --timeout 4m
+          helm test guard -n "$ns"
+          kubectl -n "$ns" port-forward svc/guard-ag 18080:8080 >/tmp/forward.log 2>&1 &
+          pf=$!
+          trap 'kill "$pf" || true' EXIT
+          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:18080/readyz
+          AG_TOKEN="$(kubectl -n "$ns" exec deploy/guard-ag -- cat /data/access-token)"
+          echo "::add-mask::$AG_TOKEN"
+          export AG_TOKEN
+          python3 -B lab/continuity/kind.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: disconnected-pilot-chart
+          path: build/
+          retention-days: 14
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: python3 -m pip install playwright
+      - run: python3 -B lab/continuity/browser.py
