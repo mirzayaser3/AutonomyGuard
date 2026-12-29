@@ -1,0 +1,123 @@
+{{- $name := .Release.Name -}}
+{{- $secret := default (printf "%s-keys" $name) .Values.existingSecret -}}
+{{- if or (lt (int .Values.staleSeconds) 30) (gt (int .Values.staleSeconds) 86400) }}
+{{- fail "staleSeconds must be between 30 and 86400" }}
+{{- end }}
+{{- if not .Values.existingSecret }}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $secret }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secret }}
+type: Opaque
+data:
+  {{- if $existing }}
+  viewer: {{ required "Missing viewer key" $existing.data.viewer | quote }}
+  publisher: {{ required "Missing publisher key" $existing.data.publisher | quote }}
+  {{- else }}
+  viewer: {{ randAlphaNum 48 | b64enc | quote }}
+  publisher: {{ randAlphaNum 48 | b64enc | quote }}
+  {{- end }}
+---
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-app
+data:
+{{ (.Files.Glob "app/*").AsConfig | indent 2 }}
+---
+{{- if and .Values.persistence.enabled (not .Values.persistence.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .Values.persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.persistence.size | quote }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: {{ $name }}
+    app.kubernetes.io/name: autonomyguard-console
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: &labels
+      app.kubernetes.io/instance: {{ $name }}
+      app.kubernetes.io/name: autonomyguard-console
+  template:
+    metadata:
+      labels: *labels
+      annotations:
+        checksum/code: {{ (.Files.Glob "app/*").AsConfig | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: console
+          image: {{ .Values.image | quote }}
+          command: ["python", "-B", "-u", "/opt/console/hub.py"]
+          env:
+            - {name: STALE_SECONDS, value: {{ .Values.staleSeconds | quote }}}
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 4
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - {name: source, mountPath: /opt/console, readOnly: true}
+            - {name: keys, mountPath: /keys, readOnly: true}
+            - {name: store, mountPath: /data}
+      volumes:
+        - name: source
+          configMap:
+            name: {{ $name }}-app
+        - name: keys
+          secret:
+            secretName: {{ $secret | quote }}
+            defaultMode: 0440
+        - name: store
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-data" $name) .Values.persistence.existingClaim | quote }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}

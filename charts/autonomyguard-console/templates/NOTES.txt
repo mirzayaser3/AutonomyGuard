@@ -1,0 +1,7 @@
+The console is private. The trusted collector supplies the inventory.
+Run scripts/console.py with --hub-context and --hub-namespace {{ .Release.Namespace }} from the source checkout.
+Use release name ag-console for the bundled collector.
+Viewer access from a private terminal
+  kubectl -n {{ .Release.Namespace }} get secret {{ default (printf "%s-keys" .Release.Name) .Values.existingSecret }} -o jsonpath='{.data.viewer}' | base64 --decode
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }} 8765:8080
+Open http://127.0.0.1:8765 and enter the viewer key.

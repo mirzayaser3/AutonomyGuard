@@ -1,14 +1,24 @@
 name: Two-cluster fleet verification
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/fleet-commerce-lab]
+  pull_request:
+    branches: [main]
     paths:
       - 'lab/fleet/verify.py'
       - '.github/workflows/fleet.yaml'
       - 'scripts/fleet*.py'
       - 'scripts/onboard.py'
       - 'tests/test_fleet.py'
+      - 'dist/autonomyguard-*.tgz'
+  push:
+    branches: [main]
+    paths:
+      - 'lab/fleet/verify.py'
+      - '.github/workflows/fleet.yaml'
+      - 'scripts/fleet*.py'
+      - 'scripts/onboard.py'
+      - 'tests/test_fleet.py'
+      - 'dist/autonomyguard-*.tgz'
 permissions:
   contents: read
 concurrency:

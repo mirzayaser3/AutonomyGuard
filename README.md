@@ -12,6 +12,19 @@ Choose a Kubernetes workload, review the dependency and measure the business ope
 
 **For guided development and staging pilots.** The dashboard and probes run inside your environment. No SaaS account, external database, application changes or service mesh is required for resource status checks. Chart 1.0.1 passed its [Kind smoke test](https://github.com/mirzayaser3/AutonomyGuard/actions/runs/51695753511). The pilot request form is public. Do not post private information.
 
+## Select clusters and applications in the fleet console
+
+Preview the matching contexts with `--list`, then open a read-only dashboard. Start from this source checkout with Python 3.11+ and kubectl. Replace the pattern and namespace with your own.
+
+```bash
+python3 scripts/console.py --match 'staging-*' --namespace shop --list
+python3 scripts/console.py --match 'staging-*' --namespace shop
+```
+
+Open [the local console](http://127.0.0.1:8765) and use the viewer key in your private terminal. Filter and select across pages, save the scope and download a readiness report. Add `--install --hub-context management` to the second command to install one shared console with Helm. Keep the collector running on a trusted machine. The scanned clusters need only list permissions.
+
+[Console setup, access and scale limits](docs/CONSOLE.md) · [Staging checklist](docs/PILOT_CHECKLIST.md)
+
 ## Assess services across many clusters
 
 The [fleet runner](docs/FLEET.md) in this source checkout can scan trusted kubeconfig contexts with namespace and label filters. It produces a searchable HTML report and JSON results. Start with a read-only scan. It requires no per-cluster agent or Secret access. Replace the context pattern and namespace with an approved scope.

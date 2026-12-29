@@ -1,11 +1,20 @@
 name: Independent service workload check
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/fleet-commerce-lab]
+  pull_request:
+    branches: [main]
     paths:
       - 'lab/fleet/workloads.py'
       - '.github/workflows/workloads.yaml'
+      - 'dist/autonomyguard-*.tgz'
+      - 'scripts/fleet*.py'
+  push:
+    branches: [main]
+    paths:
+      - 'lab/fleet/workloads.py'
+      - '.github/workflows/workloads.yaml'
+      - 'dist/autonomyguard-*.tgz'
+      - 'scripts/fleet*.py'
 permissions:
   contents: read
 jobs:
